@@ -102,5 +102,5 @@ fish could still want, and shows you what to try next, so you spend the game cat
 
 
 ## Special thanks
-- Special thanks to Skillbert for the original Atl-1 fishflingers plugin. Although the algorithm used here is custom, the plugin in inspired from the original.
+- Special thanks to Skillbert for the original Alt-1 fishflingers plugin. Although the algorithm used here is custom, the plugin is inspired from the original.
 - Special thanks to GabrielleVivissi and Zimrilim for initial investigations and work on the lua plugin, which was referenced as a starting point for this one.
