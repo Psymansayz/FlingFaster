@@ -17,8 +17,8 @@
 -- Those methods give the possible set: the certain knowledge.
 
 -- Other players' hints can also be read from chat, but due to hints coming from players they cannot be blindly trusted.
--- Instead, we start from the possible set and apply the hints from chat, leaving out the ones that contradict what is
--- certain or each other. The resulting set is the candidates set.
+-- Instead, we start from the possible set and apply the hints from chat, the latest first, leaving out the ones that
+-- contradict what is certain or a later hint. The resulting set is the candidates set.
 
 -- Choosing the next tackle to try. From a fish's candidates, the solver tries up to 16 evenly spaced options and picks
 -- the one expected to leave the fewest candidates after trying it. It only tries tackles that could be the answer.
@@ -172,7 +172,7 @@ end
 
 local habitatOf = {}
 local catches = {} -- each unique { species, habitat, tackle, rating }
-local hints = {} -- each { species, word, part, choices, fromOtherPlayer, rejected }
+local hints = {} -- each { species, word, part, choices, fromOtherPlayer }, the latest last
 local solvedTackle = {}
 local weightClass = {} -- each fish's position in Tackle.WEIGHT_CLASSES
 local classLeft = nil -- the class of the fish that aren't in weightClass, once only one is left for them
@@ -188,7 +188,7 @@ local function learnFrom(set, species, catch)
     end
 end
 
--- Works out a fish's possible tackles again when its habitat is learned or a hint becomes the player's own.
+-- Works out a fish's possible tackles again when its habitat is learned.
 local function rebuildPossible(species)
     local set = fullSet()
     for _, catch in pairs(catches) do learnFrom(set, species, catch) end
@@ -261,48 +261,21 @@ local function narrowed(sets, narrowing)
     return applyOneUseRule(copies) and copies or nil
 end
 
--- Goes through the hints from first to last and rejects each that contradicts what is certain and the hints before it.
-local function rejectMisfits(others, first, last, step)
-    local sets = possible
-    for index = first, last, step do
-        local withHint = narrowed(sets, { others[index] })
-        if withHint ~= nil then sets = withHint else others[index].rejected = true end
-    end
-end
-
--- The other players' hints that aren't rejected.
-local function believedHints()
-    local believed = {}
-    for _, hint in ipairs(hints) do
-        if hint.fromOtherPlayer and not hint.rejected then believed[#believed + 1] = hint end
-    end
-    return believed
-end
-
--- Works out what is certain and the candidates. Other players' hints are believed while they fit with what is certain
--- and with each other. Either of two that contradict each other can be wrong, so both are rejected: the later one going
--- through them forwards, the earlier one going backwards. One rejected both ways was held against neither side, so
--- what is still believed is held against each rejected one too. All are judged again each time, so a hint comes back
--- once a catch disproves the one it contradicts.
+-- Works out what is certain and the candidates. Other players' hints are normally all true, so they are applied
+-- together. If they contradict each other or what is certain, they are taken one by one from the latest to the
+-- earliest, as a later one may be a correction, and each is believed if it fits with what is certain and the later
+-- hints. All are judged again each time, so a hint comes back once a catch disproves the one it contradicts.
 local function refresh()
     nextTackles = {}
     applyOneUseRule(possible)
-    for _, hint in ipairs(hints) do
-        hint.rejected = choicesIn(possible[hint.species], hint.part) & hint.choices == 0
+    local others = {} -- the latest first
+    for index = #hints, 1, -1 do
+        if hints[index].fromOtherPlayer then others[#others + 1] = hints[index] end
     end
-    local others = believedHints()
     candidates = #others == 0 and possible or narrowed(possible, others)
     if candidates ~= nil then return end
-    rejectMisfits(others, 1, #others, 1)
-    rejectMisfits(others, #others, 1, -1)
-    local believed = believedHints()
-    for _, other in ipairs(others) do
-        local withOther = other.rejected and #believed > 0 and narrowed(possible, { other })
-        for _, hint in ipairs(withOther and believed or {}) do
-            hint.rejected = hint.rejected or narrowed(withOther, { hint }) == nil
-        end
-    end
-    candidates = narrowed(possible, believedHints())
+    candidates = possible
+    for _, hint in ipairs(others) do candidates = narrowed(candidates, { hint }) or candidates end
 end
 
 function Solver.reset()
@@ -373,16 +346,14 @@ function Solver.addRatings(rows)
     return learned or changed
 end
 
--- Returns false when the hint was already known.
--- A hint from another player that the player then gets themselves becomes their own.
+-- Returns false when the player already had the hint themselves. Another player's hint heard again counts as the
+-- latest, and one the player then gets themselves becomes their own.
 function Solver.addHint(species, word, fromOtherPlayer)
-    for _, hint in ipairs(hints) do
+    for index, hint in ipairs(hints) do
         if hint.species == species and hint.word == word then
-            if fromOtherPlayer or not hint.fromOtherPlayer then return false end
-            hint.fromOtherPlayer = false
-            rebuildPossible(species)
-            refresh()
-            return true
+            if not hint.fromOtherPlayer then return false end
+            table.remove(hints, index) -- added again below
+            break
         end
     end
     local part, choices = Tackle.HINTS[word].part, 0
