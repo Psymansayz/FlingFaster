@@ -28,9 +28,8 @@ local Tackle = require("src/data/tackle")
 local IslandTiles = require("src/data/island_tiles")
 local Pen = require("src/data/waiting_area")
 local Barrels = require("src/data/barrels")
-local Pathfinder = require("src/game/pathfinder")
-local Habitats = require("src/game/habitats")
 local DrawnZones = require("dev/drawn_zones")
+local WalkDistances = require("dev/walk_distances")
 
 local CastMap = {}
 
@@ -46,7 +45,7 @@ local inPen = {} -- the pen's tiles, by key: their result stays "failed"
 local caught = {} -- the tiles whose result is a catch's habitat, by key
 local inferred = {} -- by key, the habitat a tile on Cast's walk is taken to work for
 local fishingHabitats = nil -- by key, the habitat of each fishing tile, made on reset
-local fishingDistanceMaps = nil -- by habitat, the distance map to the habitat's fishing tiles
+local fishingDistances = nil -- by habitat, each tile's walking distance to the habitat's fishing tiles, by key
 local assumedHabitats = nil -- by key, the habitat's name each tile is taken to work for
 local walkableTiles, holeTiles = nil, nil -- by key, the walk map's tiles and its small holes
 local lineClick = nil -- while reading lines, the click they are about: its tile and whether it failed
@@ -87,9 +86,8 @@ local function headingOf(fromKey, walked)
     local moveLength = math.max(math.abs(toX - fromX), math.abs(toZ - fromZ))
     local bestHabitat, bestFull, bestDistance = nil, false, math.huge
     for habitat, distance in pairs(nearest) do
-        local distanceMap = fishingDistanceMaps[habitat]
-        local fromDistance = Pathfinder.walkDistanceAt(distanceMap, fromX, fromZ)
-        local toDistance = Pathfinder.walkDistanceAt(distanceMap, toX, toZ)
+        local distances = fishingDistances[habitat]
+        local fromDistance, toDistance = distances[fromX .. "," .. fromZ], distances[toX .. "," .. toZ]
         if fromDistance ~= nil and toDistance ~= nil and toDistance < fromDistance then
             local full = fromDistance - toDistance >= moveLength
             if (full and not bestFull) or (full == bestFull and distance < bestDistance) then
@@ -140,7 +138,7 @@ local function eachWalkableTile(fn)
         local z = IslandTiles.northZ - row + 1
         for column = 1, #tiles do
             local x = IslandTiles.originX + column - 1
-            if Habitats.isWalkable(x, z) then fn(x, z) end
+            if WalkDistances.isWalkable(x, z) then fn(x, z) end
         end
     end
 end
@@ -300,10 +298,10 @@ local function findHabitats()
     for key, habitat in pairs(fishingHabitats) do
         local x, z = string.match(key, "^(%-?%d+),(%-?%d+)$")
         routeEnds[habitat] = routeEnds[habitat] or {}
-        routeEnds[habitat][#routeEnds[habitat] + 1] = Pathfinder.key(tonumber(x), tonumber(z))
+        routeEnds[habitat][#routeEnds[habitat] + 1] = { tonumber(x), tonumber(z) }
     end
-    fishingDistanceMaps = {}
-    for habitat, keys in pairs(routeEnds) do fishingDistanceMaps[habitat] = Pathfinder.distanceMapTo(keys) end
+    fishingDistances = {}
+    for habitat, tiles in pairs(routeEnds) do fishingDistances[habitat] = WalkDistances.mapTo(tiles) end
 end
 
 -- Starts the map afresh: the assumptions and the pen, before any line is read.

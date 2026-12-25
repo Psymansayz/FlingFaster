@@ -17,10 +17,12 @@ tr.used td.field { border-left: 4px solid #2f7d32; } tr.gap td { color: #8e8e93;
 <body>
 <h1>The FISHCOMP variables</h1>
 <p>Every Fish Flingers variable the client knows, from its variable scan (names, varps, bit masks), described from the
-dev data of 2026-12-15: 19 plugin loads, 270 catches and one big fish hooked. Each varp's table lists its varbits from
+dev data of 2026-12-15: 19 plugin loads, 270 catches and one big fish hooked. What it says of big fish and assists also
+comes from later games, with two big fish caught and two assists. Each varp's table lists its varbits from
 the lowest bit up. The scan walked every varbit id up to 70,000 and listed every varbit on the varps holding a FISHCOMP value, so greyed bits are used by none of them. Variables whose ids are within 10 of a FISHCOMP one were listed too, as they might be related: the ones on these varps are in their tables, the rest, all named for other parts of the game, are in the last table. The game sends a varp's changes, never a varbit's, so a varbit
-is read when its varp changes. <span class="tag">used</span> marks what the plugin reads. Depletion, the Ratings
-window's contents and the fisherman's clue aren't in any variable: the plugin reads them from the interfaces.</p>
+is read when its varp changes. <span class="tag">used</span> marks what the plugin reads. Depletion, the
+assists, the Ratings window's contents and the fisherman's clue aren't in any variable: the plugin reads them from the
+interfaces.</p>
 <ul class="toc"><li><a href="#p475">varp 475</a> (475)</li><li><a href="#p1521">FISHCOMP_PERM1</a> (1521)</li><li><a href="#p1522">FISHCOMP_PERM2</a> (1522)</li><li><a href="#p1523">FISHCOMP_PERM3</a> (1523)</li><li><a href="#p1524">FISHCOMP_PERM4</a> (1524)</li><li><a href="#p1525">FISHCOMP_PERM5</a> (1525)</li><li><a href="#p1526">FISHCOMP_PERM6</a> (1526)</li><li><a href="#p1527">FISHCOMP_PERM7</a> (1527)</li><li><a href="#p1528">FISHCOMP_PERM8</a> (1528)</li><li><a href="#p1529">FISHCOMP_PERM9</a> (1529)</li><li><a href="#p1530">FISHCOMP_PERM10</a> (1530)</li><li><a href="#p1531">FISHCOMP_PERM11</a> (1531)</li><li><a href="#p1532">FISHCOMP_PERM12</a> (1532)</li><li><a href="#p1533">FISHCOMP_CAREER_TOTAL_WEIGHT_COMBINED</a> (1533)</li><li><a href="#p1535">FISHCOMP_TEMP1</a> (1535)</li><li><a href="#p7858">FISHCOMP_PERM13</a> (7858)</li><li><a href="#nearby">Nearby variables</a></li><li><a href="#varclients">VarClients</a></li></ul>
 <h2 id="p475"><code>varp 475</code> <span class="domain">VarPlayer 475</span></h2>
 <table><tr><th>Field</th><th>Length</th><th>Description</th></tr>
@@ -60,7 +62,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 <h2 id="p1521"><code>FISHCOMP_PERM1</code> <span class="domain">VarPlayer 1521</span></h2>
 <table><tr><th>Field</th><th>Length</th><th>Description</th></tr>
 <tr><td class="field"><code>FISHCOMP_HEAVIEST</code><br><small>varbit 4639</small></td><td class="length">8 bits (0&ndash;7)</td><td>This game&#x27;s heaviest catch, in kg. Set to the catch&#x27;s weight at each of its 27 rises; 0 after a game.</td></tr>
-<tr><td class="field"><code>FISHCOMP_TOTAL_FISH</code><br><small>varbit 4640</small></td><td class="length">9 bits (8&ndash;16)</td><td>This game&#x27;s catch count. +1 at all 270 catches; 0 after a game.</td></tr>
+<tr class="used"><td class="field"><code>FISHCOMP_TOTAL_FISH</code><br><small>varbit 4640</small></td><td class="length">9 bits (8&ndash;16)</td><td><span class="tag">used</span>This game&#x27;s catch count. +1 at all 270 catches; 0 after a game.</td></tr>
 <tr><td class="field"><code>FISHCOMP_INTRO_CHAT</code><br><small>varbit 4660</small></td><td class="length">1 bit (17)</td><td>The introduction chat has been seen (1). Only the name says so: it never changed in a game.</td></tr>
 <tr><td class="field"><code>FISHING_GUILD_2_RUNONCE</code><br><small>varbit 4687</small></td><td class="length">1 bit (18)</td><td>Not Fish Flingers: a one-off flag of the Fishing Guild (1), by its name. It sits in this varp&#x27;s bit 18 and has the one id missing from the FISHCOMP varbits&#x27; run (4628 to 4704).</td></tr>
 <tr class="used"><td class="field"><code>FISHCOMP_HEAVY_FISH_CAUGHT</code><br><small>varbit 4643</small></td><td class="length">9 bits (19&ndash;27)</td><td><span class="tag">used</span>This game&#x27;s catches of the heaviest species. In each of the three games where it rose, it rose on every catch of one species and of no other; in the one game with Ratings classes recorded, that species was the one fish without a lighter class. A rise at a catch marks that fish as the heaviest.</td></tr>
@@ -76,7 +78,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 </table>
 <h2 id="p1523"><code>FISHCOMP_PERM3</code> <span class="domain">VarPlayer 1523</span></h2>
 <table><tr><th>Field</th><th>Length</th><th>Description</th></tr>
-<tr><td class="field"><code>FISHCOMP_CAREER_TOTAL_ASSISTS</code><br><small>varbit 4703</small></td><td class="length">10 bits (0&ndash;9)</td><td>Big fish assisted over all games (6).</td></tr>
+<tr><td class="field"><code>FISHCOMP_CAREER_TOTAL_ASSISTS</code><br><small>varbit 4703</small></td><td class="length">10 bits (0&ndash;9)</td><td>Named the big fish assisted over all games, but it stayed 6 through two games with an assist each. Not understood.</td></tr>
 <tr class="gap"><td class="field"><em>not in a varbit</em></td><td class="length">4 bits (10&ndash;13)</td><td>No varbit uses these bits: every varbit id up to 70,000 on this varp was checked.</td></tr>
 <tr><td class="field"><code>FISHCOMP_COMPETITIONS_PLAYED</code><br><small>varbit 4648</small></td><td class="length">14 bits (14&ndash;27)</td><td>Games played: +1 after each game (53 to 60).</td></tr>
 <tr><td class="field"><code>FISHCOMP_TICKETS_LEFT</code><br><small>varbit 4651</small></td><td class="length">4 bits (28&ndash;31)</td><td>Tickets left (15). Only the name says so: it never changed in a game.</td></tr>
@@ -104,7 +106,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 <tr class="used"><td class="field"><code>FISHCOMP_TOP_RATING_FISH_1</code><br><small>varbit 4680</small></td><td class="length">1 bit (22)</td><td><span class="tag">used</span>1 once fish 1&#x27;s (herring&#x27;s) tackle is found this game; 0 after the game.</td></tr>
 <tr class="used"><td class="field"><code>FISHCOMP_TOP_RATING_FISH_2</code><br><small>varbit 4681</small></td><td class="length">1 bit (23)</td><td><span class="tag">used</span>1 once fish 2&#x27;s (cod&#x27;s) tackle is found this game; 0 after the game.</td></tr>
 <tr class="used"><td class="field"><code>FISHCOMP_TOP_RATING_FISH_3</code><br><small>varbit 4682</small></td><td class="length">1 bit (24)</td><td><span class="tag">used</span>1 once fish 3&#x27;s (bass&#x27;s) tackle is found this game; 0 after the game.</td></tr>
-<tr><td class="field"><code>FISHCOMP_TOTAL_BIG_FISH</code><br><small>varbit 4701</small></td><td class="length">2 bits (25&ndash;26)</td><td>This game&#x27;s big fish caught. Never changed: no big fish landed.</td></tr>
+<tr class="used"><td class="field"><code>FISHCOMP_TOTAL_BIG_FISH</code><br><small>varbit 4701</small></td><td class="length">2 bits (25&ndash;26)</td><td><span class="tag">used</span>This game&#x27;s own big fish caught: +1 at both that were caught, and not at the two assists; 0 after the game.</td></tr>
 <tr class="used"><td class="field"><code>FISHCOMP_BIGFISH_CHANCE</code><br><small>varbit 4704</small></td><td class="length">5 bits (27&ndash;31)</td><td><span class="tag">used</span>Rises by one on some perfect catches, never on others: 22 rises in 80 perfect catches in one game, 9 in 34 in another, none in 11 in a solo game (the wiki: big fish need other players), and it stayed 4 through 35 perfect catches in a game reloaded part-way. It is 10 while a big fish is hooked: it jumped to 10 five times, from 4, 5, 6 and 9, and fell to 0 after. The one hook with chat recorded matched &quot;You have hooked a big fish!&quot; and &quot;You unhook the big fish...&quot;. Like this game&#x27;s other values it is reset to 0 when the game ends (the two drops from 3 and 4 without a hook were both in the end-of-game batch, with the results screen opening).</td></tr>
 </table>
 <h2 id="p1527"><code>FISHCOMP_PERM7</code> <span class="domain">VarPlayer 1527</span></h2>
@@ -149,7 +151,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 </table>
 <h2 id="p1531"><code>FISHCOMP_PERM11</code> <span class="domain">VarPlayer 1531</span></h2>
 <table><tr><th>Field</th><th>Length</th><th>Description</th></tr>
-<tr><td class="field"><code>FISHCOMP_TOTAL_WEIGHT</code><br><small>varbit 4641</small></td><td class="length">16 bits (0&ndash;15)</td><td>This game&#x27;s total weight caught, in kg: + the catch&#x27;s weight at all 270 catches.</td></tr>
+<tr class="used"><td class="field"><code>FISHCOMP_TOTAL_WEIGHT</code><br><small>varbit 4641</small></td><td class="length">16 bits (0&ndash;15)</td><td><span class="tag">used</span>This game&#x27;s total weight caught, in kg: + the catch&#x27;s weight at all 270 catches.</td></tr>
 <tr><td class="field"><code>FISHCOMP_CAREER_TOTAL_WEIGHT</code><br><small>varbit 4647</small></td><td class="length">16 bits (16&ndash;31)</td><td>Named a career total weight, but it stayed 15349 over 8 games. Not understood.</td></tr>
 </table>
 <h2 id="p1532"><code>FISHCOMP_PERM12</code> <span class="domain">VarPlayer 1532</span></h2>
@@ -165,7 +167,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 <h2 id="p1533"><code>FISHCOMP_CAREER_TOTAL_WEIGHT_COMBINED</code> <span class="domain">VarPlayer 1533</span></h2>
 <table><tr><th>Field</th><th>Length</th><th>Description</th></tr>
 <tr><td class="field"><code>FISHCOMP_CAREER_RATING_DECIMAL</code><br><small>varbit 4688</small></td><td class="length">17 bits (0&ndash;16)</td><td>A career rating&#x27;s decimal part. Only the name says so: it never changed in a game.</td></tr>
-<tr><td class="field"><code>FISHCOMP_TOTAL_ASSISTS</code><br><small>varbit 4702</small></td><td class="length">4 bits (17&ndash;20)</td><td>This game&#x27;s big fish assisted. Never changed: no big fish to assist.</td></tr>
+<tr><td class="field"><code>FISHCOMP_TOTAL_ASSISTS</code><br><small>varbit 4702</small></td><td class="length">4 bits (17&ndash;20)</td><td>Named this game&#x27;s big fish assisted, but it stays 0 when the player assists. The plugin reads the count from the status overlay&#x27;s text.</td></tr>
 <tr><td class="field"><code>FISHCOMP_CAME_FROM_ID</code><br><small>varbit 4659</small></td><td class="length">6 bits (21&ndash;26)</td><td>Where the player came from before the game. Only the name says so: it never changed in a game.</td></tr>
 <tr class="gap"><td class="field"><em>not in a varbit</em></td><td class="length">5 bits (27&ndash;31)</td><td>No varbit uses these bits: every varbit id up to 70,000 on this varp was checked.</td></tr>
 </table>
@@ -388,7 +390,7 @@ window's contents and the fisherman's clue aren't in any variable: the plugin re
 <tr><td class="field"><code>FISHCOMP_REWARDS_SHOP_QUANTITY_1</code><br><small>VarClient 1119</small></td><td class="length">whole variable</td><td>How many of it. Only the name says so: it never changed in a game.</td></tr>
 <tr><td class="field"><code>FISHCOMP_REWARDS_SHOP_SPECIES_2</code><br><small>VarClient 1120</small></td><td class="length">whole variable</td><td>A second fish for sale in the rewards shop (an item). Only the name says so: it never changed in a game.</td></tr>
 <tr><td class="field"><code>FISHCOMP_REWARDS_SHOP_QUANTITY_2</code><br><small>VarClient 1121</small></td><td class="length">whole variable</td><td>How many of it. Only the name says so: it never changed in a game.</td></tr>
-<tr class="used"><td class="field"><code>FISHCOMP_RESULT_BIG_FISH</code><br><small>VarClient 1927</small></td><td class="length">whole variable</td><td><span class="tag">used</span>1 on a big fish&#x27;s catch, 0 on every other.</td></tr>
+<tr class="used"><td class="field"><code>FISHCOMP_RESULT_BIG_FISH</code><br><small>VarClient 1927</small></td><td class="length">whole variable</td><td><span class="tag">used</span>1 on the catch of the player&#x27;s own big fish, 2 on one they assisted with, 0 on every other.</td></tr>
 <tr><td class="field"><code>FISHCOMP_REWARDS_SHOP_EXTRAS_TAB</code><br><small>VarClient 4885</small></td><td class="length">whole variable</td><td>The rewards shop&#x27;s extras tab. Only the name says so: it never changed in a game.</td></tr>
 <tr><td class="field"><code>FISHCOMP_REWARDS_SHOP_TACKLE_TAB</code><br><small>VarClient 4886</small></td><td class="length">whole variable</td><td>The rewards shop&#x27;s tackle tab. Only the name says so: it never changed in a game.</td></tr>
 </table>

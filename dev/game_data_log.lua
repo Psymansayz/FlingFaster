@@ -2,11 +2,11 @@
 -- whether the work after a catch holds up a frame. The records are kept in memory and saved when the game ends, or
 -- when the plugin unloads during one (dev/dev_store.lua); read them back with dev/tools/read_dev_data.py.
 -- It was written for an earlier version of the plugin and doesn't run with this one: it calls GameIds.unknownNames,
--- ControlOverlay.setGuard, ControlOverlay.isGuardShown and Competition.location, which are gone (Location.current
--- does what Competition.location did). main.lua required it and called GameDataLog.gameStarted(x, z) when a game
--- started, caught(catch, x, z) on each catch, countdownStarted() when a countdown was first seen, gameEnded() when the
--- game ended and shutdown() in PluginShutdown, with x, z the player's tile counted from the instance's south-west
--- corner.
+-- ControlOverlay.setGuard, ControlOverlay.isGuardShown and Competition.location, which are gone (Location.current does
+-- what Competition.location did), and a big fish's catch has no weight now. main.lua required it and called
+-- GameDataLog.gameStarted(x, z) when a game started, caught(catch, x, z) on each catch, countdownStarted() when a
+-- countdown was first seen, gameEnded() when the game ended and shutdown() in PluginShutdown, with x, z the player's
+-- tile counted from the instance's south-west corner.
 --   HINT    each hint line from the fisherman and what the plugin read from it, to confirm the wiki's wording for the
 --           hints not seen yet ("fairly normal" and "wide mouth")
 --   START   the game's start, with the player's tile (counted from the instance's south-west corner)

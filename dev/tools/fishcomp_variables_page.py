@@ -1,6 +1,7 @@
 """Writes docs/fishcomp_variables.html: a table for each FISHCOMP varp with its varbits (field, length, description),
 from the variable scan the dev build saved in PersistentDB ("fishcompvars" list) and the descriptions below, which come
-from the dev data of 2026-12-15 (270 catches, one big fish hooked).
+from the dev data of 2026-12-15 (270 catches, one big fish hooked), those of the big fish and the assists from all of
+dev/records.db (five big fish hooked and two of them caught, and two assists).
 
 Usage: python -I dev/tools/fishcomp_variables_page.py [--db PATH]
 """
@@ -24,7 +25,7 @@ DESCRIPTIONS = {
     + NAME_ONLY,
     # p1521 PERM1
     "HEAVIEST": "This game's heaviest catch, in kg. Set to the catch's weight at each of its 27 rises; 0 after a game.",
-    "TOTAL_FISH": "This game's catch count. +1 at all 270 catches; 0 after a game.",
+    "TOTAL_FISH": USED + " This game's catch count. +1 at all 270 catches; 0 after a game.",
     "HEAVY_FISH_CAUGHT": USED + " This game's catches of the heaviest species. In each of the three games where it "
     "rose, it rose on every catch of one species and of no other; in the one game with Ratings classes recorded, that "
     "species was the one fish without a lighter class. A rise at a catch marks that fish as the heaviest.",
@@ -40,7 +41,8 @@ DESCRIPTIONS = {
     "fish in one game.",
     "CAREER_RATING": "A career rating, changed after some games (59 to 61).",
     # p1523 PERM3
-    "CAREER_TOTAL_ASSISTS": "Big fish assisted over all games (6).",
+    "CAREER_TOTAL_ASSISTS": "Named the big fish assisted over all games, but it stayed 6 through two games "
+    "with an assist each. Not understood.",
     "COMPETITIONS_PLAYED": "Games played: +1 after each game (53 to 60).",
     "TICKETS_LEFT": "Tickets left (15). " + NAME_ONLY,
     # p1524 PERM4
@@ -66,7 +68,8 @@ DESCRIPTIONS = {
     "TOP_RATING_FISH_1": USED + " 1 once fish 1's (herring's) tackle is found this game; 0 after the game.",
     "TOP_RATING_FISH_2": USED + " 1 once fish 2's (cod's) tackle is found this game; 0 after the game.",
     "TOP_RATING_FISH_3": USED + " 1 once fish 3's (bass's) tackle is found this game; 0 after the game.",
-    "TOTAL_BIG_FISH": "This game's big fish caught. Never changed: no big fish landed.",
+    "TOTAL_BIG_FISH": USED + " This game's own big fish caught: +1 at both that were caught, and not at the two "
+    "assists; 0 after the game.",
     "BIGFISH_CHANCE": USED + " Rises by one on some perfect catches, never on others: 22 rises in 80 perfect catches "
     "in one game, 9 in 34 in another, none in 11 in a solo game (the wiki: big fish need other players), and "
     "it stayed 4 through 35 perfect catches in a game reloaded part-way. It is 10 while a big fish is hooked: it "
@@ -107,7 +110,7 @@ DESCRIPTIONS = {
     "AVERAGE_RATING_PERCENT": "This game's average catch rating: after each catch, average += floor((rating - "
     "average) / catches so far). Exact for all 210 catches in games recorded from their start.",
     # p1531 PERM11
-    "TOTAL_WEIGHT": "This game's total weight caught, in kg: + the catch's weight at all 270 catches.",
+    "TOTAL_WEIGHT": USED + " This game's total weight caught, in kg: + the catch's weight at all 270 catches.",
     "CAREER_TOTAL_WEIGHT": "Named a career total weight, but it stayed 15349 over 8 games. Not understood.",
     # p1532 PERM12
     "REWARD_FISH_1": "A rewards shop choice (fish, 16). " + NAME_ONLY,
@@ -117,7 +120,8 @@ DESCRIPTIONS = {
     "RELAUNCH_2012_HAD_TICKETS": "The player had tickets when the game was relaunched in 2012 (1). " + NAME_ONLY,
     # p1533
     "CAREER_RATING_DECIMAL": "A career rating's decimal part. " + NAME_ONLY,
-    "TOTAL_ASSISTS": "This game's big fish assisted. Never changed: no big fish to assist.",
+    "TOTAL_ASSISTS": "Named this game's big fish assisted, but it stays 0 when the player assists. The plugin reads the "
+    "count from the status overlay's text.",
     "CAME_FROM_ID": "Where the player came from before the game. " + NAME_ONLY,
     # p1535 TEMP1
     "DISTANCE": USED + " The distance (total weight) of the tackle on the line: equal to the catch's after all 270 "
@@ -160,7 +164,8 @@ DESCRIPTIONS = {
     "RESULT_DISTANCE": USED + " The last catch's distance.",
     "RESULT_RATING": USED + " The last catch's rating, a whole percentage (0, 16, 33, 50, 66, 83 or 100), sent last: "
     "its arrival is a catch, unless it is -1.",
-    "RESULT_BIG_FISH": USED + " 1 on a big fish's catch, 0 on every other.",
+    "RESULT_BIG_FISH": USED + " 1 on the catch of the player's own big fish, 2 on one they assisted with, 0 on every "
+    "other.",
     "REWARDS_SHOP_SPECIES_1": "A fish for sale in the rewards shop (an item). " + NAME_ONLY,
     "REWARDS_SHOP_QUANTITY_1": "How many of it. " + NAME_ONLY,
     "REWARDS_SHOP_SPECIES_2": "A second fish for sale in the rewards shop (an item). " + NAME_ONLY,
@@ -328,10 +333,12 @@ def main():
 <body>
 <h1>The FISHCOMP variables</h1>
 <p>Every Fish Flingers variable the client knows, from its variable scan (names, varps, bit masks), described from the
-dev data of 2026-12-15: 19 plugin loads, 270 catches and one big fish hooked. Each varp's table lists its varbits from
+dev data of 2026-12-15: 19 plugin loads, 270 catches and one big fish hooked. What it says of big fish and assists also
+comes from later games, with two big fish caught and two assists. Each varp's table lists its varbits from
 the lowest bit up. {scan_note} The game sends a varp's changes, never a varbit's, so a varbit
-is read when its varp changes. <span class="tag">used</span> marks what the plugin reads. Depletion, the Ratings
-window's contents and the fisherman's clue aren't in any variable: the plugin reads them from the interfaces.</p>
+is read when its varp changes. <span class="tag">used</span> marks what the plugin reads. Depletion, the
+assists, the Ratings window's contents and the fisherman's clue aren't in any variable: the plugin reads them from the
+interfaces.</p>
 <ul class="toc">{''.join(contents)}</ul>
 {chr(10).join(sections)}
 <p><small>Generated by dev/tools/fishcomp_variables_page.py.</small></p>

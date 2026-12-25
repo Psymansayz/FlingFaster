@@ -1,0 +1,9 @@
+{
+    "name": "Catch Recorder",
+    "version": "0.1.0",
+    "contactEmailAddress": "nobody@example.com",
+    "requiredDependencies": {},
+    "optionalDependencies": {},
+    "requiredPermissions": [],
+    "optionalPermissions": []
+}
