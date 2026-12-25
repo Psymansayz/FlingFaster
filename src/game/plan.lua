@@ -161,7 +161,7 @@ local function unfoundFish(habitat)
     for species = 1, #Tackle.SPECIES do
         if Solver.habitat(species) == habitat and Solver.solvedTackle(species) == nil then
             local count = Solver.count(species)
-            if count > 0 and count < fewest then chosen, fewest = species, count end
+            if count < fewest then chosen, fewest = species, count end
         end
     end
     return chosen

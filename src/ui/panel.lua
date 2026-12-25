@@ -41,7 +41,7 @@ local PAIR_JOIN = "/"
 
 -- Every text a tackle part's cell could need to show. Used to determine minimum needed column width.
 local function choiceTexts(names, pairNames)
-    local texts = { "?", "none" }
+    local texts = { "?" }
     for count = MOST_CHOICES_LISTED + 1, #names - 1 do texts[#texts + 1] = count .. " left" end
     for first = 1, #names do
         texts[#texts + 1] = names[first]
@@ -140,7 +140,6 @@ local function describeChoices(choices, names, pairNames)
     for choice = 1, #names do
         if choices & (1 << (choice - 1)) ~= 0 then left[#left + 1] = choice end
     end
-    if #left == 0 then return "none" end
     if #left == #names then return "?" end
     if #left > MOST_CHOICES_LISTED then return #left .. " left" end
     if #left == 1 then return names[left[1]] end
@@ -153,7 +152,7 @@ local function partText(species, part, names, pairNames)
     local choices, certain = Solver.choices(species, part)
     local text = describeChoices(choices, names, pairNames)
     if choices ~= certain then return UNCERTAIN_COLOUR .. text .. COLOUR_END end
-    if certain ~= 0 and certain & (certain - 1) == 0 then return CONFIRMED_COLOUR .. text .. COLOUR_END end
+    if certain & (certain - 1) == 0 then return CONFIRMED_COLOUR .. text .. COLOUR_END end
     return text
 end
 

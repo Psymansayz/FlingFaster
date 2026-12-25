@@ -20,7 +20,6 @@ local FINE_PER_TILE = 512
 local RIBBON_HALF_WIDTH = 48 / FINE_PER_TILE -- tiles each side of the route's centre line
 
 local shownHabitat = nil -- the habitat the player is led to
-local level = nil -- the player's level, while a habitat is drawn
 local outline, ribbon = nil, nil -- made once the instance's heights are available
 local drawnFrom = nil -- the player's tile the shapes were last set for
 
@@ -36,9 +35,10 @@ function Navigation.prepare()
     end))
 end
 
--- The ground's height at a point in tiles counted from the instance's corner, and whether it is available yet.
+-- The ground's height at a point in tiles counted from the instance's corner, and whether it is available yet. The
+-- whole island is on level 0.
 local function heightAt(x, z, offsetType)
-    return World.GetGroundHeight(level, math.floor((Habitats.cornerX + x) * FINE_PER_TILE),
+    return World.GetGroundHeight(0, math.floor((Habitats.cornerX + x) * FINE_PER_TILE),
         math.floor((Habitats.cornerZ + z) * FINE_PER_TILE), offsetType)
 end
 
@@ -46,10 +46,10 @@ end
 -- navigation runs, as the island is the same in every game.
 local standingHeights = {}
 local function standingHeight(tile, x, z)
-    if standingHeights[tile] ~= nil then return standingHeights[tile], true end
+    if standingHeights[tile] ~= nil then return standingHeights[tile] end
     local height, available = heightAt(x + 0.5, z + 0.5, HeightOffsetType.LOCATION)
     if available then standingHeights[tile] = height end
-    return height, available
+    return height
 end
 
 -- A world position from a point in tiles counted from the instance's corner (x + 0.5 is a tile's middle).
@@ -126,7 +126,6 @@ end
 
 -- Draws the outline and makes the ribbon, once the instance's heights are available.
 local function makeShapes(x, z)
-    level = Player.GetEntity().coordGrid.level
     local _, available = heightAt(x + 0.5, z + 0.5, HeightOffsetType.NONE)
     if not available then return end
     outline = newInstance(OUTLINE_NAME, OUTLINE_RGBA)

@@ -117,7 +117,6 @@ local function startQuickCastAfter(catch)
 end
 
 local function loadModules()
-    if Solver ~= nil then return end
     Solver = require("src/game/solver")
     Plan = require("src/game/plan")
     Competition = require("src/game/competition")

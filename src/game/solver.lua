@@ -302,7 +302,7 @@ local function refresh()
             hint.rejected = hint.rejected or narrowed(withOther, { hint }) == nil
         end
     end
-    candidates = narrowed(possible, believedHints()) or possible
+    candidates = narrowed(possible, believedHints())
 end
 
 function Solver.reset()
@@ -453,7 +453,7 @@ function Solver.nextTackle(species)
     local known = solvedTackle[species] or nextTackles[species]
     if known ~= nil then return known end
     local set = candidates[species]
-    local step = math.max(1, math.ceil(Solver.count(species) / TRIED_SAMPLE))
+    local step = math.ceil(Solver.count(species) / TRIED_SAMPLE)
     local bestTackle, bestLeft = nil, math.huge
     for _, tried in ipairs(evenlySpaced(set, step)) do
         local counts = ratingCounts(set, tried)

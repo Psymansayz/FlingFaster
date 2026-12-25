@@ -37,7 +37,7 @@ end
 
 local function assistsLeft()
     local assists = ui.Interfaces:GetComponent(GameIds.totalAssistsText)
-    return assists ~= nil and (tonumber(assists.content) or 0) < MOST_ASSISTS
+    return assists ~= nil and tonumber(assists.content) < MOST_ASSISTS
 end
 
 -- Called each tick of a game while the setting is on. Nothing shows while the player has a big fish of their own.

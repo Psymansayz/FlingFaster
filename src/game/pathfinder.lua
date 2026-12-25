@@ -10,12 +10,11 @@ local Habitats = require("src/game/habitats")
 local Pathfinder = {}
 
 -- Here a tile is one number: its place in the island's rows, joined one after the other. An unwalkable tile between two
--- rows keeps the end of one from being beside the start of the next. A tile left or right of the rows is 0.
+-- rows keeps the end of one from being beside the start of the next.
 local WIDTH = #IslandTiles.rows[1] + 1
 
 function Pathfinder.tileAt(x, z)
-    local column = x - IslandTiles.originX + 1
-    return column >= 1 and column < WIDTH and (IslandTiles.northZ - z) * WIDTH + column or 0
+    return (IslandTiles.northZ - z) * WIDTH + x - IslandTiles.originX + 1
 end
 local tileAt = Pathfinder.tileAt
 

@@ -17,11 +17,10 @@ for habitat, name in ipairs(Tackle.HABITATS) do
     HABITAT_OF_BYTE[string.byte(string.lower(letter))] = habitat
 end
 
--- The habitat Cast fishes from the tile, or nil where it fails or off the map. string.byte counts a negative position
--- from the end of the row, so columns left of the first are checked first.
+-- The habitat Cast fishes from the tile, or nil where it fails or north or south of the map.
 function Habitats.at(x, z)
     local row, column = IslandTiles.rows[IslandTiles.northZ - z + 1], x - IslandTiles.originX + 1
-    return row ~= nil and column >= 1 and HABITAT_OF_BYTE[string.byte(row, column)] or nil
+    return row ~= nil and HABITAT_OF_BYTE[string.byte(row, column)] or nil
 end
 
 Habitats.cornerX, Habitats.cornerZ = nil, nil -- the instance's south-west corner in tiles, during a game
