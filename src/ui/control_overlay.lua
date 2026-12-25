@@ -10,6 +10,7 @@ local ControlOverlay = {}
 
 local OUTLINE_RGBA = 0xFFD200FF
 local OUTLINE_THICKNESS = -2
+local OUTLINE_COUNT = 5 -- the most buttons to click at once: the bait, the hook and three weights
 -- The Ratings button highlight and message flash and pulse as they're easy to miss during gameplay.
 local FLASH_SECONDS = 0.3
 local FLASH_RGBA = 0xFFFFFFFF
@@ -31,115 +32,37 @@ local SHARE_LABEL = "Hint to share:"
 local MESSAGE_LINE_HEIGHT = 20 -- a line of the message's font
 local MESSAGE_WIDTH = 220 -- centred on the minigames button
 
-local layer = nil
-local outlines = {} -- reused outline rectangles
-local outlinedButtons = {} -- the component ids to outline, in outline order
-local shownTackle = nil -- the tackle the outlines lead to
-local atHabitat = false -- standing in the habitat the tackle is for: Cast is outlined only there
-local castNeeded = false -- arrived at the habitat, with no Cast click, catch or change of the line's tackle since
-local castListened = false -- whether the Cast click listener was subscribed
-local ratingsWanted = false
-local ratingsBox = nil -- the Ratings button's own outline, which flashes
-local flashed, flashSeconds = false, 0
-local messageFlashed = false -- whether the message has the flashed look (only the ratings message flashes)
-local destination = nil -- the habitat the player is being sent to, while they are away from it
-local sharing = false -- in the waiting area, where the player's hint is shown for sharing
-local shareText = nil -- the player's hint as typed shorthand to share it, once the fisherman has given it
-local hintsOpen = false -- whether the fisherman gives hints yet (at 4:30 left on the countdown)
-local guard = nil
-local guardShown = false
-local bigFishHooked = false
-local quickCastBox = nil
-local message = nil
-local shareMessage = nil
-local shownTexts = {} -- each text's content as last written
-local buttonHidden = false -- whether the plugin hid the game's minigames button under the message
-local lineHidden = false -- whether the plugin hid the game's no-minigame line under the hint
-local scrollers = {} -- the scrolling layers the boxes were last placed in, by id, each with its scroll and size then
-local watched = {} -- the components the boxes were last placed by, with whether each was loaded and shown, and its box
-local placed = {} -- each rectangle's last written x, y, width, height and hidden
-local watchingMoves = false
+local overlay = nil -- all that the open overlay holds: made in ControlOverlay.open, dropped in close, nil while closed
 local onDraw -- the move watch, set below ControlOverlay.reposition
 
-local function setPlacement(rectangle, x, y, width, height)
-    local last = placed[rectangle]
-    if last.hidden or last.x ~= x or last.y ~= y or last.width ~= width or last.height ~= height then
-        rectangle:SetPos(x, y)
-        rectangle:SetSize(width, height)
-        if last.hidden then rectangle.hidden = false end
-        placed[rectangle] = { x = x, y = y, width = width, height = height, hidden = false }
-    end
+-- A box is one of the overlay's components with what it was last given, so the client is told only of changes.
+local function newBox(component)
+    component.hidden = true
+    return { component = component, hidden = true }
 end
 
-local function hide(rectangle)
-    if not placed[rectangle].hidden then
-        rectangle.hidden = true
-        placed[rectangle].hidden = true
-    end
+local function hide(box)
+    if not box.hidden then box.component.hidden, box.hidden = true, true end
 end
 
-local function newOutline(rgba)
+local function place(box, x, y, width, height)
+    if box.x ~= x or box.y ~= y or box.width ~= width or box.height ~= height then
+        box.component:SetPos(x, y)
+        box.component:SetSize(width, height)
+        box.x, box.y, box.width, box.height = x, y, width, height
+    end
+    if box.hidden then box.component.hidden, box.hidden = false, false end
+end
+
+local function newOutline(layer, rgba)
     local rectangle = ui.Rectangle.new(layer)
     rectangle.rgba = rgba
     rectangle.fill = false
     rectangle.outlineThickness = OUTLINE_THICKNESS
-    rectangle.hidden = true
-    placed[rectangle] = { hidden = true }
-    return rectangle
+    return newBox(rectangle)
 end
 
--- Where the component shows on screen, as edges (left, top, right, bottom). A panel too
--- small for its buttons scrolls them, and the game's xyGlobal ignores that scroll, so each scrolling layer's scroll is
--- taken off and the component is cut to what the layer shows. The layers are kept so the move watch notices a scroll.
-local function visibleEdges(componentID)
-    local component = ui.Interfaces:GetComponent(componentID)
-    if component == nil or not component.visibleGlobal then return nil end
-    local scrolling = {} -- the scrolling layers the component is in, innermost first
-    local ancestor = component.parent
-    while ancestor ~= nil do
-        if ancestor.scrollable then scrolling[#scrolling + 1] = ancestor end
-        ancestor = ancestor.parent
-    end
-    local scrollX, scrollY = 0, 0
-    local left, top, right, bottom = -math.huge, -math.huge, math.huge, math.huge
-    for index = #scrolling, 1, -1 do
-        local scroller = scrolling[index]
-        local corner = scroller.xyGlobal
-        local x, y = corner.x - scrollX, corner.y - scrollY
-        left, top = math.max(left, x), math.max(top, y)
-        right, bottom = math.min(right, x + scroller.width), math.min(bottom, y + scroller.height)
-        scrollX, scrollY = scrollX + scroller.scrollX, scrollY + scroller.scrollY
-        local scrollerKey = scroller.interfaceID .. ":" .. scroller.staticID .. ":" .. scroller.dynamicID
-        scrollers[scrollerKey] = {
-            layer = scroller, x = scroller.scrollX, y = scroller.scrollY,
-            width = scroller.width, height = scroller.height,
-        }
-    end
-    local position = component.xyGlobal
-    local x, y = position.x - scrollX, position.y - scrollY
-    left, top = math.max(left, x), math.max(top, y)
-    right, bottom = math.min(right, x + component.width), math.min(bottom, y + component.height)
-    if right <= left or bottom <= top then return nil end
-    return left, top, right, bottom
-end
-
--- Returns the visible part of the button as a box relative to the overlay layer, or nil while none of it shows.
-local function buttonBox(componentID)
-    local left, top, right, bottom = visibleEdges(componentID)
-    if left == nil then return nil end
-    local origin = layer.xyGlobal
-    return left - origin.x, top - origin.y, right - left, bottom - top
-end
-
--- Places the rectangle over the component's visible part, grown by grow on each side (0 if nil).
-local function placeOver(rectangle, componentID, grow)
-    local x, y, width, height = buttonBox(componentID)
-    if x == nil then return hide(rectangle) end
-    grow = grow or 0
-    setPlacement(rectangle, x - grow, y - grow, width + grow * 2, height + grow * 2)
-end
-
-local function newMessage(maxLines)
+local function newMessage(layer, maxLines)
     local text = ui.Text.new(layer)
     text.font = MESSAGE_FONT
     text.rgba = OUTLINE_RGBA
@@ -148,114 +71,7 @@ local function newMessage(maxLines)
     text.alignHorizontal = ui.AlignMode.CENTRE
     text.alignVertical = ui.AlignMode.CENTRE
     text.clickthrough = true
-    text.hidden = true
-    placed[text] = { hidden = true }
-    return text
-end
-
-local function messageText()
-    if ratingsWanted then return RATINGS_MESSAGE end
-    if destination ~= nil then return "GO TO " .. string.upper(Tackle.HABITATS[destination]) end
-    return nil
-end
-
-local function shareMessageText()
-    if not sharing then return nil end
-    if shareText == nil then
-        if not hintsOpen then return nil end
-        return HINT_MESSAGE, 1
-    end
-    return SHARE_LABEL .. "<br>" .. shareText, 2
-end
-
-local function setText(text, content)
-    if shownTexts[text] ~= content then
-        text.content = content
-        shownTexts[text] = content
-    end
-end
-
--- The minigames button reads as not visible while the plugin hides it, so its parent's visibility is read then.
-local function isShown(component, componentID)
-    if componentID == GameIds.minigamesButton and buttonHidden then return component.parent.visibleGlobal end
-    return component.visibleGlobal
-end
-
--- The minigames button's screen box, or nil while it isn't shown.
-local function minigamesButtonBox()
-    local button = ui.Interfaces:GetComponent(GameIds.minigamesButton)
-    if button == nil or not isShown(button, GameIds.minigamesButton) then return nil end
-    local position = button.xyGlobal
-    return position.x, position.y, button.width, button.height
-end
-
--- Hides the minigames button while the message covers it, and shows it again only if the plugin hid it. A button the
--- game builds again comes back shown, so its own state is checked each time.
-local function hideMinigamesButton(hidden)
-    local button = ui.Interfaces:GetComponent(GameIds.minigamesButton)
-    if button == nil then return end
-    if hidden and not button.hidden then
-        button.hidden = true
-        buttonHidden = true
-    elseif not hidden and buttonHidden then
-        button.hidden = false
-        buttonHidden = false
-    end
-end
-
-local function noMinigameLine()
-    local buildLayer = ui.Interfaces:GetComponent(GameIds.minigameBuildLayer)
-    return buildLayer and buildLayer:GetChild(0, 0)
-end
-
--- Hides the game's line saying no minigame is active while the hint text shows over it.
-local function hideNoMinigameLine()
-    local line = noMinigameLine()
-    if line ~= nil and not line.hidden then
-        line.hidden = true
-        lineHidden = true
-    end
-end
-
--- The message is centred on the position of the game's minigames button, which it hides.
-local function placeMessage()
-    local text = messageText()
-    local buttonX, buttonY, buttonWidth, buttonHeight
-    if text ~= nil then buttonX, buttonY, buttonWidth, buttonHeight = minigamesButtonBox() end
-    hideMinigamesButton(buttonX ~= nil)
-    if buttonX == nil then
-        hide(message)
-        return
-    end
-    setText(message, text)
-    local flash = ratingsWanted and flashed
-    if messageFlashed ~= flash then
-        messageFlashed = flash
-        message.rgba = flash and FLASH_RGBA or OUTLINE_RGBA
-        message.font = flash and FLASH_FONT or MESSAGE_FONT
-    end
-    local height = flash and FLASH_LINE_HEIGHT or MESSAGE_LINE_HEIGHT
-    local origin = layer.xyGlobal
-    setPlacement(message, buttonX + (buttonWidth - MESSAGE_WIDTH) // 2 - origin.x,
-        buttonY + (buttonHeight - height) // 2 - origin.y, MESSAGE_WIDTH, height)
-end
-
--- In the waiting area the minigame window holds only the game's line saying no minigame is active, so the hint to
--- share stands in its middle.
-local function placeShareMessage()
-    local text, lines = shareMessageText()
-    local window = ui.Interfaces:GetComponent(GameIds.minigameWindow)
-    local shown = text ~= nil and window ~= nil and window.visibleGlobal
-    if shown then hideNoMinigameLine() end
-    if not shown then
-        hide(shareMessage)
-        return
-    end
-    setText(shareMessage, text)
-    local height = lines * MESSAGE_LINE_HEIGHT
-    local position, origin = window.xyGlobal, layer.xyGlobal
-    setPlacement(shareMessage, position.x - origin.x, position.y + (window.height - height) // 2 - origin.y,
-        window.width, height)
+    return newBox(text)
 end
 
 -- The big fish guard that covers the cast button and eats clicks.
@@ -264,127 +80,273 @@ local function newGuard(parent)
     cover.clickthrough = false
     cover.enabled = true
     cover:Subscribe(ui.Hook.ONCLICK, function() return false end)
-    cover.hidden = true
-    placed[cover] = { hidden = true }
     local colour = ui.Rectangle.new(cover)
     colour:SetSize(0, 0, 1.0, 1.0)
     colour.fill = true
     colour.rgba = GUARD_RGBA
     colour.clickthrough = true
-    return cover
+    return newBox(cover)
 end
 
 -- The boxes are in a layer of their own in GameIds.uiLayer (the guard beside it), over the game's interfaces but
 -- under the full-screen dialogue.
 function ControlOverlay.open()
-    if layer ~= nil then return end
+    if overlay ~= nil then return end
     local parent = ui.Interfaces:GetComponent(GameIds.uiLayer)
-    layer = ui.Layer.new(parent)
+    local layer, outlines = ui.Layer.new(parent), {}
     layer:SetSize(0, 0, 1.0, 1.0)
     layer.clickthrough = true
-    quickCastBox = newOutline(QUICK_CAST_RGBA)
-    ratingsBox = newOutline(OUTLINE_RGBA)
-    message = newMessage(1)
-    shareMessage = newMessage(2)
-    guard = newGuard(parent)
+    for index = 1, OUTLINE_COUNT do outlines[index] = newOutline(layer, OUTLINE_RGBA) end
+    overlay = {
+        layer = layer,
+        outlines = outlines, -- on the buttons to click, those left over hidden
+        ratingsBox = newOutline(layer, OUTLINE_RGBA), -- the Ratings button's own outline, which flashes
+        quickCastBox = newOutline(layer, QUICK_CAST_RGBA),
+        message = newMessage(layer, 1),
+        shareMessage = newMessage(layer, 2),
+        guard = newGuard(parent),
+        wanted = {}, -- as last given to ControlOverlay.show
+        buttons = {}, -- the component ids to outline
+        castNeeded = false, -- walked into a habitat, with no Cast click, catch or change of the line's tackle since
+        castListened = false, -- whether the Cast click listener was subscribed
+        flashed = false, -- whether the Ratings outline and message have their flashed look
+        flashSeconds = 0, -- the time since that last changed
+        buttonHidden = false, -- whether the plugin hid the game's minigames button under the message
+        lineHidden = false, -- whether the plugin hid the game's no-minigame line under the hint
+        watched = {}, -- components the boxes were last placed by, each with where it was then
+        watching = false, -- whether the move watch runs
+    }
 end
 
-local function watchMoves(wanted)
-    if watchingMoves == wanted then return end
-    watchingMoves = wanted
-    if wanted then Event.Draw.Subscribe(MOVE_WATCH, onDraw) else Event.Draw.Unsubscribe(MOVE_WATCH) end
-end
-
-function ControlOverlay.close()
-    Event.Draw.Unsubscribe(QUICK_CAST_DRAW)
-    local cast, listened = ui.Interfaces:GetComponent(GameIds.castButton), castListened
-    castListened = false
-    if listened and cast ~= nil then pcall(function() cast:Unsubscribe(ui.Hook.ONCLICK, CAST_CLICK) end) end
-    watchMoves(false)
-    hideMinigamesButton(false)
-    buttonHidden = false
-    local line = lineHidden and noMinigameLine()
-    if line then line.hidden = false end
-    lineHidden = false
-    if layer ~= nil then layer:Destroy() end
-    if guard ~= nil then guard:Destroy() end
-    layer, guard, quickCastBox, message, shareMessage, guardShown, bigFishHooked = nil, nil, nil, nil, nil, false, false
-    outlines, outlinedButtons, placed, shownTackle, atHabitat, castNeeded = {}, {}, {}, nil, false, false
-    ratingsWanted, ratingsBox, flashed, flashSeconds, messageFlashed = false, nil, false, 0, false
-    destination, sharing, shareText, hintsOpen, shownTexts, scrollers, watched = nil, false, nil, false, {}, {}, {}
-end
-
-local function watch(componentID)
+-- Where the game has the component, as x, y, width, height and the component itself, or nil while it doesn't show. The
+-- minigames button reads as not visible while the plugin hides it, so its parent's visibility is read then.
+local function gameBox(componentID)
     local component = ui.Interfaces:GetComponent(componentID)
-    local anchor = { id = componentID, loaded = component ~= nil }
-    if component ~= nil then
-        local position = component.xyGlobal
-        anchor.x, anchor.y, anchor.shown = position.x, position.y, isShown(component, componentID)
-        anchor.width, anchor.height = component.width, component.height
-    end
-    watched[#watched + 1] = anchor
+    if component == nil then return nil end
+    local judged = component
+    if componentID == GameIds.minigamesButton and overlay.buttonHidden then judged = component.parent end
+    if not judged.visibleGlobal then return nil end
+    local corner = component.xyGlobal
+    return corner.x, corner.y, component.width, component.height, component
 end
 
+-- The same, and watches it so the boxes are placed again after a change. An interface moves and scrolls as a whole, so
+-- of the components that show, one of each interface (the top bits of an id) is watched. Each that doesn't show is
+-- watched for when it does.
+local function watchedBox(componentID)
+    local x, y, width, height, component = gameBox(componentID)
+    local key = x ~= nil and componentID >> 16 or componentID
+    if overlay.watched[key] == nil then
+        overlay.watched[key] = { id = componentID, x = x, y = y, width = width, height = height, scrollers = {} }
+    end
+    return x, y, width, height, component
+end
+
+-- The part of the component that shows, as x, y, width and height in the overlay's layer, or nil while none of it does.
+-- A panel too small for its buttons scrolls them, and the game's xyGlobal ignores that scroll, so the scroll of each
+-- layer that scrolls is taken off and the component is cut to what the layer shows.
+local function visibleBox(componentID)
+    local left, top, width, height, component = watchedBox(componentID)
+    if left == nil then return nil end
+    local right, bottom = left + width, top + height
+    local scrollers, layer = {}, component.parent
+    while layer ~= nil do
+        if layer.scrollable then
+            local corner, x, y = layer.xyGlobal, layer.scrollX, layer.scrollY
+            local scroller = { layer = layer, x = x, y = y, width = layer.width, height = layer.height }
+            scrollers[#scrollers + 1] = scroller
+            left, right = math.max(left - x, corner.x), math.min(right - x, corner.x + scroller.width)
+            top, bottom = math.max(top - y, corner.y), math.min(bottom - y, corner.y + scroller.height)
+        end
+        layer = layer.parent
+    end
+    if #scrollers > 0 then overlay.watched[componentID >> 16].scrollers = scrollers end
+    if right <= left or bottom <= top then return nil end
+    local origin = overlay.layer.xyGlobal
+    return left - origin.x, top - origin.y, right - left, bottom - top
+end
+
+-- Places the box over the component's visible part, grown by grow on each side. It is hidden while none of it shows, or
+-- when there is no component to place it over.
+local function placeOver(box, componentID, grow)
+    local x, y, width, height
+    if componentID then x, y, width, height = visibleBox(componentID) end
+    if x == nil then return hide(box) end
+    place(box, x - grow, y - grow, width + grow * 2, height + grow * 2)
+end
+
+local function placeRatingsBox()
+    placeOver(overlay.ratingsBox, overlay.wanted.ratings and GameIds.ratingsButton, overlay.flashed and FLASH_GROW or 0)
+end
+
+local function messageText()
+    local wanted = overlay.wanted
+    if wanted.ratings then return RATINGS_MESSAGE end
+    if wanted.destination ~= nil then return "GO TO " .. string.upper(Tackle.HABITATS[wanted.destination]) end
+    return nil
+end
+
+local function shareMessageText()
+    local wanted = overlay.wanted
+    if wanted.hintToShare ~= nil then return SHARE_LABEL .. "<br>" .. wanted.hintToShare, 2 end
+    if wanted.askForHint then return HINT_MESSAGE, 1 end
+    return nil
+end
+
+local function setText(message, text)
+    if message.text ~= text then message.component.content, message.text = text, text end
+end
+
+local function showMinigamesButton()
+    local button = overlay.buttonHidden and ui.Interfaces:GetComponent(GameIds.minigamesButton)
+    if button then button.hidden, overlay.buttonHidden = false, false end
+end
+
+-- The message is centred on the position of the game's minigames button. The button is hidden while the message covers
+-- it. One the game builds again comes back shown, so its own state is checked each time.
+local function placeMessage()
+    local message, text = overlay.message, messageText()
+    local x, y, width, height, button
+    if text ~= nil then x, y, width, height, button = watchedBox(GameIds.minigamesButton) end
+    if x == nil then
+        showMinigamesButton()
+        return hide(message)
+    end
+    if not button.hidden then button.hidden, overlay.buttonHidden = true, true end
+    setText(message, text)
+    local flashed = overlay.wanted.ratings and overlay.flashed or nil
+    if message.flashed ~= flashed then
+        message.flashed = flashed
+        message.component.rgba = flashed and FLASH_RGBA or OUTLINE_RGBA
+        message.component.font = flashed and FLASH_FONT or MESSAGE_FONT
+    end
+    local origin, textHeight = overlay.layer.xyGlobal, flashed and FLASH_LINE_HEIGHT or MESSAGE_LINE_HEIGHT
+    place(message, x + (width - MESSAGE_WIDTH) // 2 - origin.x, y + (height - textHeight) // 2 - origin.y,
+        MESSAGE_WIDTH, textHeight)
+end
+
+-- The game's line saying no minigame is active.
+local function noMinigameLine()
+    local buildLayer = ui.Interfaces:GetComponent(GameIds.minigameBuildLayer)
+    return buildLayer and buildLayer:GetChild(0, 0)
+end
+
+-- In the waiting area the minigame window holds only the game's no-minigame line, so the hint to share stands in its
+-- middle, and hides the line.
+local function placeShareMessage()
+    local message, text, lines = overlay.shareMessage, shareMessageText()
+    local x, y, width, height
+    if text ~= nil then x, y, width, height = watchedBox(GameIds.minigameWindow) end
+    if x == nil then return hide(message) end
+    local line = noMinigameLine()
+    if line ~= nil and not line.hidden then line.hidden, overlay.lineHidden = true, true end
+    setText(message, text)
+    local origin, textHeight = overlay.layer.xyGlobal, lines * MESSAGE_LINE_HEIGHT
+    place(message, x - origin.x, y + (height - textHeight) // 2 - origin.y, width, textHeight)
+end
+
+-- On a logout the game may unload the interface the boxes are in before the plugin hears of it. They are gone with it
+-- then and mustn't be touched.
+local function boxesGone()
+    return ui.Interfaces:GetComponent(GameIds.uiLayer) == nil
+end
+
+-- After the player clicks the cast button we can stop outlining it.
+local function onCastClicked()
+    ErrorReport.run("a click on Cast", ControlOverlay.setCastNeeded, false)
+    return true
+end
+
+-- Hears clicks on Cast while it is to be outlined. The control panel may load later than that, or be built again, so
+-- this is done each time the boxes are placed.
+local function listenForCast()
+    if not overlay.castNeeded then return end
+    local cast = ui.Interfaces:GetComponent(GameIds.castButton)
+    if cast == nil then return end
+    cast:Subscribe(ui.Hook.ONCLICK, CAST_CLICK, onCastClicked)
+    overlay.castListened = true
+end
+
+-- Places all that shows over the game's interfaces.
+function ControlOverlay.reposition()
+    if overlay == nil or boxesGone() then return end
+    listenForCast()
+    overlay.watched = {}
+    -- A panel that gets too small starts to scroll its buttons, so its own size is watched rather than a button's.
+    -- While it doesn't show, neither does any button in it.
+    local panelShows = (#overlay.buttons > 0 or overlay.wanted.guard) and watchedBox(GameIds.controlPanel) ~= nil
+    for index, box in ipairs(overlay.outlines) do placeOver(box, panelShows and overlay.buttons[index], 0) end
+    placeOver(overlay.guard, panelShows and overlay.wanted.guard and GameIds.castButton, 0)
+    placeRatingsBox()
+    placeMessage()
+    placeShareMessage()
+    local watching = next(overlay.watched) ~= nil
+    if watching ~= overlay.watching then
+        overlay.watching = watching
+        if watching then Event.Draw.Subscribe(MOVE_WATCH, onDraw) else Event.Draw.Unsubscribe(MOVE_WATCH) end
+    end
+end
+
+-- Whether anything the boxes were last placed by has moved, scrolled, changed size, appeared or gone.
 local function hasMoved()
     -- The game shows its no-minigame line again when the minigame window is moved, so while the hint shows over it
     -- it is hidden again.
-    if lineHidden and not placed[shareMessage].hidden then
+    if overlay.lineHidden and not overlay.shareMessage.hidden then
         local line = noMinigameLine()
         if line ~= nil and not line.hidden then return true end
     end
-    for _, anchor in ipairs(watched) do
-        local component = ui.Interfaces:GetComponent(anchor.id)
-        if (component ~= nil) ~= anchor.loaded then return true end
-        if component ~= nil then
-            local position = component.xyGlobal
-            if position.x ~= anchor.x or position.y ~= anchor.y or isShown(component, anchor.id) ~= anchor.shown
-                or component.width ~= anchor.width or component.height ~= anchor.height then
+    for _, last in pairs(overlay.watched) do
+        local x, y, width, height = gameBox(last.id)
+        if x ~= last.x or y ~= last.y or width ~= last.width or height ~= last.height then return true end
+        for _, scroller in ipairs(last.scrollers) do
+            local layer = scroller.layer
+            if layer.scrollX ~= scroller.x or layer.scrollY ~= scroller.y or layer.width ~= scroller.width
+                or layer.height ~= scroller.height then
                 return true
             end
-        end
-    end
-    for _, scroller in pairs(scrollers) do
-        local scrolling = scroller.layer
-        if scrolling.scrollX ~= scroller.x or scrolling.scrollY ~= scroller.y or scrolling.width ~= scroller.width
-            or scrolling.height ~= scroller.height then
-            return true
         end
     end
     return false
 end
 
--- Places our drawn elements and watches what they sit on, so they are placed again after a move or scroll.
-function ControlOverlay.reposition()
-    if layer == nil then return end
-    scrollers, watched = {}, {}
-    for index, componentID in ipairs(outlinedButtons) do placeOver(outlines[index], componentID) end
-    for index = #outlinedButtons + 1, #outlines do hide(outlines[index]) end
-    if ratingsWanted then placeOver(ratingsBox, GameIds.ratingsButton, flashed and FLASH_GROW) else hide(ratingsBox) end
-    if guardShown then placeOver(guard, GameIds.castButton) else hide(guard) end
-    placeMessage()
-    placeShareMessage()
-    if guardShown or #outlinedButtons > 0 then watch(GameIds.controlPanel) end
-    if messageText() ~= nil then watch(GameIds.minigamesButton) end
-    if shareMessageText() ~= nil then watch(GameIds.minigameWindow) end
-    if ratingsWanted then watch(GameIds.ratingsButton) end
-    watchMoves(#watched > 0 or next(scrollers) ~= nil)
-end
-
 -- The flash counts the time each frame took, so it keeps the same rhythm regardless of fps.
 local function flashRatingsBox(seconds)
-    flashSeconds = flashSeconds + seconds
-    if flashSeconds < FLASH_SECONDS then return end
-    flashSeconds, flashed = 0, not flashed
-    ratingsBox.rgba = flashed and FLASH_RGBA or OUTLINE_RGBA
-    ratingsBox.outlineThickness = flashed and FLASH_THICKNESS or OUTLINE_THICKNESS
-    placeOver(ratingsBox, GameIds.ratingsButton, flashed and FLASH_GROW)
+    overlay.flashSeconds = overlay.flashSeconds + seconds
+    if overlay.flashSeconds < FLASH_SECONDS or boxesGone() then return end
+    overlay.flashSeconds, overlay.flashed = 0, not overlay.flashed
+    local outline = overlay.ratingsBox.component
+    outline.rgba = overlay.flashed and FLASH_RGBA or OUTLINE_RGBA
+    outline.outlineThickness = overlay.flashed and FLASH_THICKNESS or OUTLINE_THICKNESS
+    placeRatingsBox()
     placeMessage()
 end
 
 onDraw = ErrorReport.guard("following the control panel", function(event)
-    if hasMoved() then ControlOverlay.reposition() end
-    if ratingsWanted then flashRatingsBox(event.timeDeltaSecs) end
+    if hasMoved() then
+        ControlOverlay.reposition()
+    elseif overlay.wanted.ratings then
+        flashRatingsBox(event.timeDeltaSecs)
+    end
 end)
+
+function ControlOverlay.close()
+    if overlay == nil then return end
+    Event.Draw.Unsubscribe(QUICK_CAST_DRAW)
+    Event.Draw.Unsubscribe(MOVE_WATCH)
+    local cast = overlay.castListened and ui.Interfaces:GetComponent(GameIds.castButton)
+    if cast then pcall(function() cast:Unsubscribe(ui.Hook.ONCLICK, CAST_CLICK) end) end
+    showMinigamesButton()
+    local line = overlay.lineHidden and noMinigameLine()
+    if line then line.hidden = false end
+    if not boxesGone() then
+        pcall(function()
+            local _ = _ENV -- the client refuses Destroy from a function without it, which this one wouldn't have
+            overlay.layer:Destroy()
+            overlay.guard.component:Destroy()
+        end)
+    end
+    overlay = nil
+end
 
 -- There are multiple ways to make 3 with the weights.
 -- The weight buttons to click so that the pressed weights add up to the distance in the fewest clicks.
@@ -404,104 +366,74 @@ local function weightButtonsToClick(distance)
     return bestClicks
 end
 
--- Outlines the buttons that still need clicking to set up the tackle.
--- Cast is outlined when the player needs to recast to update the tackle on the line and is in the correct habitat.
-function ControlOverlay.showTackle(tackle)
-    if layer == nil then return end
-    shownTackle = tackle
-    outlinedButtons = {}
-    if tackle ~= nil then
-        local bait, hook, distance = Solver.parts(tackle)
-        if GameIds.chosenBait.value ~= bait then outlinedButtons[#outlinedButtons + 1] = GameIds.baitButtons[bait] end
-        if GameIds.chosenHook.value ~= hook then outlinedButtons[#outlinedButtons + 1] = GameIds.hookButtons[hook] end
-        for _, index in ipairs(weightButtonsToClick(distance)) do
-            outlinedButtons[#outlinedButtons + 1] = GameIds.weightButtons[index]
-        end
-        local onTheLine = GameIds.castBait.value == bait and GameIds.castHook.value == hook
-            and GameIds.castDistance.value == distance
-        if #outlinedButtons == 0 and atHabitat and (castNeeded or not onTheLine) and not bigFishHooked then
-            outlinedButtons[1] = GameIds.castButton
-        end
+-- The buttons that still need clicking to set up the wanted tackle.
+-- Cast is one when the player needs to recast to update the tackle on the line and is in the correct habitat.
+local function buttonsToClick()
+    local tackle, buttons = overlay.wanted.tackle, {}
+    if tackle == nil then return buttons end
+    local bait, hook, distance = Solver.parts(tackle)
+    if GameIds.chosenBait.value ~= bait then buttons[#buttons + 1] = GameIds.baitButtons[bait] end
+    if GameIds.chosenHook.value ~= hook then buttons[#buttons + 1] = GameIds.hookButtons[hook] end
+    for _, index in ipairs(weightButtonsToClick(distance)) do buttons[#buttons + 1] = GameIds.weightButtons[index] end
+    local onTheLine = GameIds.castBait.value == bait and GameIds.castHook.value == hook
+        and GameIds.castDistance.value == distance
+    if #buttons == 0 and overlay.wanted.atHabitat and (overlay.castNeeded or not onTheLine) then
+        buttons[1] = GameIds.castButton
     end
-    for index = #outlines + 1, #outlinedButtons do outlines[index] = newOutline(OUTLINE_RGBA) end
+    return buttons
+end
+
+-- Works out the buttons to outline again, as after a change of the control panel's choices or the tackle on the line.
+function ControlOverlay.refresh()
+    if overlay == nil then return end
+    overlay.buttons = buttonsToClick()
     ControlOverlay.reposition()
 end
 
--- The habitat the player is being sent to while they are away from it, or nil.
-function ControlOverlay.setDestination(habitat)
-    if layer == nil or destination == habitat then return end
-    destination = habitat
-    ControlOverlay.reposition()
-end
-
--- Manages visibility of the hint prompts.
-function ControlOverlay.setSharing(wanted, text, open)
-    if layer == nil or (sharing == wanted and shareText == text and hintsOpen == open) then return end
-    sharing, shareText, hintsOpen = wanted, text, open
-    if not wanted then lineHidden = false end
-    ControlOverlay.reposition()
-end
-
-function ControlOverlay.setAtHabitat(standing)
-    if layer == nil or atHabitat == standing then return end
-    atHabitat = standing
-    ControlOverlay.showTackle(shownTackle)
-end
-
--- After the player clicks the cast button we can stop outlining it.
-local function onCastClicked()
-    ErrorReport.run("a click on Cast", ControlOverlay.setCastNeeded, false)
-    return true
+-- What to show. Each call gives all of it, and what isn't given isn't shown:
+--   tackle: outlines the buttons that still need clicking for it
+--   atHabitat: standing in the habitat the tackle is for, so Cast is outlined too
+--   destination: the habitat the player is being sent to, while they are away from it
+--   ratings: asks the player to open Ratings
+--   askForHint: asks the player to get the fisherman's hint
+--   hintToShare: the player's hint as typed shorthand to share it, once the fisherman has given it
+--   guard: covers Cast, as casting again would let a big fish go
+function ControlOverlay.show(wanted)
+    if overlay == nil then return end
+    overlay.wanted = wanted
+    -- Once a game has started, the minigame window is the game's again and so is its line.
+    if shareMessageText() == nil then overlay.lineHidden = false end
+    ControlOverlay.refresh()
 end
 
 function ControlOverlay.setCastNeeded(needed)
-    if layer == nil or castNeeded == needed then return end
-    castNeeded = needed
-    local cast = ui.Interfaces:GetComponent(GameIds.castButton)
-    if needed and cast ~= nil then
-        cast:Subscribe(ui.Hook.ONCLICK, CAST_CLICK, onCastClicked)
-        castListened = true
-    end
-    ControlOverlay.showTackle(shownTackle)
+    if overlay == nil or overlay.castNeeded == needed then return end
+    overlay.castNeeded = needed
+    ControlOverlay.refresh()
 end
 
-function ControlOverlay.setRatingsWanted(wanted)
-    if layer == nil or ratingsWanted == wanted then return end
-    ratingsWanted = wanted
-    ControlOverlay.reposition()
-end
-
-local function stopQuickCast()
+function ControlOverlay.stopQuickCast()
+    if overlay == nil then return end
     Event.Draw.Unsubscribe(QUICK_CAST_DRAW)
-    hide(quickCastBox)
-end
-
--- While a big fish is hooked, casting would let it go, so Cast isn't outlined and the quick-cast box stops.
-function ControlOverlay.setBigFish(hooked, covered)
-    if layer == nil or (bigFishHooked == hooked and guardShown == covered) then return end
-    bigFishHooked, guardShown = hooked, covered
-    if hooked then stopQuickCast() end
-    ControlOverlay.showTackle(shownTackle)
+    hide(overlay.quickCastBox)
 end
 
 -- The quick-cast indicator tells players when to click cast to animation cancel.
 -- Draws a box around Cast that shrinks to nothing over the tick after a catch. It runs per frame only for that tick.
 function ControlOverlay.startQuickCast()
-    if layer == nil or bigFishHooked then return end
-    local x, y, width, height = buttonBox(GameIds.castButton)
+    if overlay == nil then return end
+    local x, y, width, height = visibleBox(GameIds.castButton)
     if x == nil then return end
     local centreX, centreY = x + width / 2, y + height / 2
     local fullWidth, fullHeight = width + QUICK_CAST_MARGIN * 2, height + QUICK_CAST_MARGIN * 2
     local elapsed = 0
     Event.Draw.Subscribe(QUICK_CAST_DRAW, ErrorReport.guard("the quick-cast box", function(event)
+        if boxesGone() then return Event.Draw.Unsubscribe(QUICK_CAST_DRAW) end
         elapsed = elapsed + event.timeDeltaSecs
         local left = 1 - elapsed / QUICK_CAST_SECONDS
-        if left <= 0 then
-            stopQuickCast()
-            return
-        end
+        if left <= 0 then return ControlOverlay.stopQuickCast() end
         local boxWidth, boxHeight = math.floor(fullWidth * left), math.floor(fullHeight * left)
-        setPlacement(quickCastBox, math.floor(centreX - boxWidth / 2), math.floor(centreY - boxHeight / 2),
+        place(overlay.quickCastBox, math.floor(centreX - boxWidth / 2), math.floor(centreY - boxHeight / 2),
             boxWidth, boxHeight)
     end))
 end

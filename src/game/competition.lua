@@ -101,13 +101,16 @@ local function handle(variable, handler)
     handlers[variable.typeName .. variable.id] = handler
 end
 
-local function onChoiceChanged() Competition.onChoicesChanged() end
+-- Each click on the panel sends all of these, most of them unchanged.
+local function onChoiceSent(event)
+    if event.newValue ~= event.oldValue then Competition.onChoicesChanged() end
+end
 
 handle(GameIds.resultRating, function(event)
     if inGame and event.newValue ~= -1 then readCatch() end
 end)
 for _, variable in ipairs({ GameIds.chosenBait, GameIds.chosenHook, table.unpack(GameIds.chosenWeights) }) do
-    handle(variable, onChoiceChanged)
+    handle(variable, onChoiceSent)
 end
 -- The tackle on the line is in a varp that also changes with the panel's choices, so its parts are compared.
 handle(GameIds.castBait.baseVar, function()
@@ -115,8 +118,8 @@ handle(GameIds.castBait.baseVar, function()
     if line ~= lineTackle then
         lineTackle = line
         Competition.onLineChanged()
+        Competition.onChoicesChanged()
     end
-    onChoiceChanged()
 end)
 local BIG_FISH_ON_LINE = 10
 handle(GameIds.bigFishChance.baseVar, function()
@@ -221,6 +224,7 @@ end
 
 -- Forgets everything known about a game when it ends or when leaving the island.
 function Competition.reset()
+    inGame = false
     Competition.bigFishHooked = false
     Competition.depletionLevels = {}
     lineTackle = nil
@@ -232,11 +236,6 @@ function Competition.startGame()
     inGame = true
     heavyCatchCount = GameIds.heavyFishCaught.value -- may be non-zero if the plugin loads during a game
     Competition.bigFishHooked = GameIds.bigFishChance.value == BIG_FISH_ON_LINE -- likewise
-end
-
-function Competition.endGame()
-    inGame = false
-    Competition.reset()
 end
 
 return Competition
