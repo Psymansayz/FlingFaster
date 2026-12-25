@@ -70,8 +70,8 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - With the chat permission, other players' hints are read from chat from 4:30 on the countdown until a few seconds into
   the game. Shorthand works, such as "salmon dbl", "cod 1-2" or "trout g moth". Private messages are not read.
 - Hints from other players can be wrong, so they are checked against everything else known. A hint that contradicts what
-  is certain is set aside, as are hints that contradict each other, and what the others narrow shows dimmer in the table
-  until it is confirmed.
+  is certain is set aside. When hints contradict each other the latest is believed, as it may be a correction. What they
+  narrow shows dimmer in the table until it is confirmed.
 
 ## Quick-cast indicator and big fish
 
