@@ -36,12 +36,27 @@ GameIds.heavyFishCaught = var.VarPlayer.FISHCOMP_HEAVY_FISH_CAUGHT
 -- It is a varbit of varp FISHCOMP_PERM6.
 GameIds.bigFishChance = var.VarPlayer.FISHCOMP_BIGFISH_CHANCE
 
+-- The object a hooked big fish is, on its tile in the water.
+GameIds.bigFishObject = id.Loc.FISHCOMP_BIG_FISH
+
 -- Each fish's found flag, by species: 1 once it is caught at 100% this game, and 0 after the game. It is set just
 -- before the catch's results arrive, and is right when the plugin loads during a game.
 GameIds.fishFound = {}
 for species = 1, #Tackle.SPECIES do
     GameIds.fishFound[species] = var.VarPlayer["FISHCOMP_TOP_RATING_FISH_" .. species]
 end
+
+-- This game's score, 0 after the game. No variable holds the assists (FISHCOMP_TOTAL_ASSISTS stays 0), so they are read
+-- from the game's text.
+GameIds.totalFish = var.VarPlayer.FISHCOMP_TOTAL_FISH
+GameIds.totalWeight = var.VarPlayer.FISHCOMP_TOTAL_WEIGHT -- in kg
+GameIds.totalBigFish = var.VarPlayer.FISHCOMP_TOTAL_BIG_FISH
+GameIds.totalAssistsText = id.Component.FISHCOMP_OVERLAY__TOTAL_ASSISTS_TXT
+
+-- The layer of the status overlay's score panel that holds only the game's rows, and one row's label and value.
+GameIds.scoreRows = id.Component.FISHCOMP_OVERLAY__FISHCOMP_LEFT_PANEL_CONTENT
+GameIds.totalFishLabel = id.Component.FISHCOMP_OVERLAY__COM_9
+GameIds.totalFishText = id.Component.FISHCOMP_OVERLAY__TOTAL_FISH_TXT
 
 -- The depletion level of the habitat the player is fishing at, as text, on the status overlay. No variable holds it.
 GameIds.depletionLevelText = id.Component.FISHCOMP_OVERLAY__DEPLETION_LEVEL_TEXT
@@ -81,6 +96,7 @@ end
 -- This layer sits above normal game UI but below the map and the full-screen dialogue.
 GameIds.uiLayer = id.Component.TOPLEVEL_V2__WARNING_OVERLAYS
 
+GameIds.controlPanel = id.Component.FISHCOMP_SIDE__MAIN_LAYER
 -- The control panel's buttons, in the order of the game's values (see src/data/tackle.lua).
 local function buttons(names)
     local list = {}
@@ -93,8 +109,6 @@ GameIds.hookButtons = buttons({ "HOOK_STANDARD_LAYER", "HOOK_SLIM_LAYER", "HOOK_
     "HOOK_WOOD_LAYER", "HOOK_DOUBLE_LAYER" })
 GameIds.weightButtons = buttons({ "WEIGHT_SMALL_LAYER", "WEIGHT_MED_LAYER", "WEIGHT_LARGE_LAYER" })
 GameIds.castButton = id.Component.FISHCOMP_SIDE__CAST_BUTTON_LAYER
--- The control panel.
-GameIds.controlPanel = id.Component.FISHCOMP_SIDE__MAIN_LAYER
 -- The minigames button under the control panel, which the plugin hides when displaying text.
 GameIds.minigamesButton = id.Component.MINIGAMES_DEFAULT__OPEN_PARENT_BUTTON
 -- The minigame window that holds the control panel in a game.

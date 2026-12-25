@@ -1,111 +1,133 @@
--- Walking routes over the island's walkable tiles. The walking distance from every tile to a set of route ends is
--- worked out once, and a route follows it down to the nearest route end, walking around obstacles.
+-- Walking routes over the island's walkable tiles. Each habitat has a map of the walking distance from every tile to
+-- its nearest route end, and a route follows it down to there, walking around obstacles.
 
 local IslandTiles = require("src/data/island_tiles")
-local Habitats = require("src/game/habitats")
 local WaitingArea = require("src/data/waiting_area")
+local Barrels = require("src/data/barrels")
+local Tackle = require("src/data/tackle")
+local Habitats = require("src/game/habitats")
 
 local Pathfinder = {}
 
--- The 8 directions to a tile's neighbours. Straight ones come first, so where a straight and a diagonal move get
--- equally close, a route takes the straight one.
-Pathfinder.DIRECTIONS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
-local DIRECTIONS = Pathfinder.DIRECTIONS
-local WIDTH, HEIGHT = #IslandTiles.rows[1], #IslandTiles.rows
-local NO_WALK_DISTANCE = 255 -- the value that indicates a tile is not walkable.
--- A tile's key holds z in its high byte and x in its low one.
-local KEY_SHIFT, KEY_X_BITS = 8, 0xFF
+-- Here a tile is one number: its place in the island's rows, joined one after the other. An unwalkable tile between two
+-- rows keeps the end of one from being beside the start of the next. A tile left or right of the rows is 0.
+local WIDTH = #IslandTiles.rows[1] + 1
 
-function Pathfinder.key(x, z)
-    return (z << KEY_SHIFT) | x
+function Pathfinder.tileAt(x, z)
+    local column = x - IslandTiles.originX + 1
+    return column >= 1 and column < WIDTH and (IslandTiles.northZ - z) * WIDTH + column or 0
 end
-local key = Pathfinder.key
+local tileAt = Pathfinder.tileAt
 
-local function isFenced(x, z)
-    return x >= WaitingArea.west and x <= WaitingArea.east and z >= WaitingArea.south and z <= WaitingArea.north
+function Pathfinder.position(tile)
+    return IslandTiles.originX + (tile - 1) % WIDTH, IslandTiles.northZ - (tile - 1) // WIDTH
 end
 
-local gateDirectionOut = {}
-for _, gate in ipairs(WaitingArea.gates) do gateDirectionOut[key(gate[1], gate[2])] = gate[3] .. "," .. gate[4] end
-
--- Whether the move keeps to one side of the fence, or goes straight through a gate.
-local function passesFence(x, z, direction)
-    local fenced, toX, toZ = isFenced(x, z), x + direction[1], z + direction[2]
-    if direction[1] ~= 0 and direction[2] ~= 0 then
-        return isFenced(toX, toZ) == fenced and isFenced(toX, z) == fenced and isFenced(x, toZ) == fenced
+-- By tile, OPEN or FENCED (inside the waiting area's fence) where it is walkable. Only the gates lead from one to the
+-- other: throughGate holds the tile on the gate's other side.
+local OPEN, FENCED, FENCED_OBSTACLE = string.byte("o"), string.byte("f"), string.byte("x")
+local ground = { string.byte(string.gsub(table.concat(IslandTiles.rows, "."), "[%a#]", "o"), 1, -1) }
+for x = WaitingArea.west, WaitingArea.east do
+    for z = WaitingArea.south, WaitingArea.north do
+        local tile = tileAt(x, z)
+        ground[tile] = ground[tile] == OPEN and FENCED or FENCED_OBSTACLE
     end
-    if isFenced(toX, toZ) == fenced then return true end
-    if fenced then return gateDirectionOut[key(x, z)] == direction[1] .. "," .. direction[2] end
-    return gateDirectionOut[key(toX, toZ)] == -direction[1] .. "," .. -direction[2]
+end
+local throughGate = {}
+for _, gate in ipairs(WaitingArea.gates) do
+    local inside, outside = tileAt(gate[1], gate[2]), tileAt(gate[1] + gate[3], gate[2] + gate[4])
+    throughGate[inside], throughGate[outside] = outside, inside
 end
 
--- Whether a move is legal, crossing no obstacles.
-local function canMove(x, z, direction)
-    return Habitats.isWalkable(x + direction[1], z + direction[2]) and passesFence(x, z, direction)
-        and (direction[1] == 0 or direction[2] == 0
-            or (Habitats.isWalkable(x + direction[1], z) and Habitats.isWalkable(x, z + direction[2])))
-end
+-- The steps to a tile's 8 neighbours, as what each adds to the tile. A diagonal step passes between two tiles, which
+-- must be walkable too. Straight steps come first, so where a straight and a diagonal one get equally close, a route
+-- takes the straight one.
+local EAST, WEST, NORTH, SOUTH = 1, -1, -WIDTH, WIDTH
+local STEPS = {
+    { EAST }, { WEST }, { NORTH }, { SOUTH },
+    { NORTH + EAST, NORTH, EAST }, { SOUTH + EAST, SOUTH, EAST },
+    { NORTH + WEST, NORTH, WEST }, { SOUTH + WEST, SOUTH, WEST },
+}
 
--- The distance map: each tile's walking distance as one byte, over the island's tiles row by row from the north.
-local function pack(distanceByKey)
-    local rows = {}
-    for row = 1, HEIGHT do
-        local z, bytes = IslandTiles.northZ - row + 1, {}
-        for column = 1, WIDTH do
-            bytes[column] = distanceByKey[key(IslandTiles.originX + column - 1, z)] or NO_WALK_DISTANCE
+-- The walkable tiles one step from a tile. Kept while navigation runs, as every map and route needs them again.
+local neighbours = {}
+local function neighboursOf(tile)
+    if neighbours[tile] ~= nil then return neighbours[tile] end
+    local found = {}
+    local side = (ground[tile] == FENCED or ground[tile] == FENCED_OBSTACLE) and FENCED or OPEN
+    for _, step in ipairs(STEPS) do
+        local to, passed, alsoPassed = tile + step[1], step[2], step[3]
+        if ground[to] == side then
+            if passed == nil or (ground[tile + passed] == side and ground[tile + alsoPassed] == side) then
+                found[#found + 1] = to
+            end
+        elseif throughGate[tile] == to then
+            found[#found + 1] = to
         end
-        rows[row] = string.char(table.unpack(bytes))
     end
-    return table.concat(rows)
+    neighbours[tile] = found
+    return found
 end
 
--- The distance map to the route ends: the walking distance from every walkable tile to the nearest route end.
-function Pathfinder.distanceMapTo(routeEnds)
-    local distanceByKey, queue = {}, {}
-    for index, tileKey in ipairs(routeEnds) do
-        distanceByKey[tileKey] = 0
-        queue[index] = tileKey
-    end
-    local head = 1
-    while queue[head] ~= nil do
-        local tileKey = queue[head]
-        head = head + 1
-        local x, z, nextDistance = tileKey & KEY_X_BITS, tileKey >> KEY_SHIFT, distanceByKey[tileKey] + 1
-        for _, direction in ipairs(DIRECTIONS) do
-            local nextKey = key(x + direction[1], z + direction[2])
-            if distanceByKey[nextKey] == nil and canMove(x, z, direction) then
-                distanceByKey[nextKey] = nextDistance
-                queue[#queue + 1] = nextKey
+-- Each habitat's map: the walking distances found so far, the tiles they were found for in that order, and how many of
+-- those have passed theirs on to their neighbours.
+local maps = {}
+local barrelBeside = {} -- by route end, the barrel a route goes on to
+
+function Pathfinder.forgetMaps()
+    neighbours, maps, barrelBeside = {}, {}, {}
+end
+
+-- Starts the maps at the route ends: the tiles of a habitat beside a barrel. One beside several goes on to the first
+-- listed.
+function Pathfinder.startMaps()
+    for habitat in ipairs(Tackle.HABITATS) do maps[habitat] = { distances = {}, tiles = {}, passedOn = 0 } end
+    for _, barrel in ipairs(Barrels) do
+        local barrelTile = tileAt(barrel[1], barrel[2])
+        for _, step in ipairs(STEPS) do
+            local tile = barrelTile + step[1]
+            local habitat = Habitats.at(Pathfinder.position(tile))
+            if habitat ~= nil and barrelBeside[tile] == nil then
+                local map = maps[habitat]
+                barrelBeside[tile], map.distances[tile], map.tiles[#map.tiles + 1] = barrelTile, 0, tile
             end
         end
     end
-    return pack(distanceByKey)
 end
 
-function Pathfinder.walkDistanceAt(distanceMap, x, z)
-    local column, row = x - IslandTiles.originX + 1, IslandTiles.northZ - z + 1
-    if column < 1 or column > WIDTH or row < 1 or row > HEIGHT then return nil end
-    local distance = string.byte(distanceMap, (row - 1) * WIDTH + column)
-    return distance ~= NO_WALK_DISTANCE and distance or nil
-end
-local walkDistanceAt = Pathfinder.walkDistanceAt
-
--- The tiles from x, z to the nearest of the distance map's route ends.
-function Pathfinder.route(distanceMap, x, z)
-    local route = { { x, z } }
-    local distanceLeft = walkDistanceAt(distanceMap, x, z) or math.huge
-    while distanceLeft > 0 do
-        local closer = nil
-        for _, direction in ipairs(DIRECTIONS) do
-            local neighbourDistance = walkDistanceAt(distanceMap, x + direction[1], z + direction[2])
-            if neighbourDistance ~= nil and neighbourDistance < distanceLeft and canMove(x, z, direction) then
-                distanceLeft, closer = neighbourDistance, direction
+-- Goes on making the habitat's map for a number of tiles, as making all of it at once would freeze the game.
+-- Returns whether there was any of it left to make.
+function Pathfinder.extendMap(habitat, count)
+    local map = maps[habitat]
+    local distances, tiles, first = map.distances, map.tiles, map.passedOn + 1
+    map.passedOn = math.min(map.passedOn + count, #tiles)
+    for index = first, map.passedOn do
+        local tile = tiles[index]
+        local nextDistance = distances[tile] + 1
+        for _, neighbour in ipairs(neighboursOf(tile)) do
+            if distances[neighbour] == nil then
+                distances[neighbour], tiles[#tiles + 1] = nextDistance, neighbour
             end
         end
-        if closer == nil then return nil end
-        x, z = x + closer[1], z + closer[2]
-        route[#route + 1] = { x, z }
     end
+    return map.passedOn >= first
+end
+
+-- The tiles from this one to the habitat's nearest route end and the barrel beside it, or nil while its map hasn't got
+-- to the tile. From a tile that isn't walkable in the data, the way goes on from the nearest one beside it.
+function Pathfinder.route(habitat, tile)
+    local distances, route = maps[habitat].distances, { tile }
+    local left = distances[tile] or math.huge
+    while left > 0 do
+        local nearest = nil
+        for _, neighbour in ipairs(neighboursOf(tile)) do
+            local distance = distances[neighbour]
+            if distance ~= nil and distance < left then nearest, left = neighbour, distance end
+        end
+        if nearest == nil then return nil end
+        tile, route[#route + 1] = nearest, nearest
+    end
+    route[#route + 1] = barrelBeside[tile]
     return route
 end
 

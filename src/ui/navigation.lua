@@ -2,91 +2,54 @@
 
 local ErrorReport = require("src/error_report")
 local Habitats = require("src/game/habitats")
-local Barrels = require("src/data/barrels")
 local Pathfinder = require("src/game/pathfinder")
 local Plan = require("src/game/plan")
-local Tackle = require("src/data/tackle")
 local HabitatOutlines = require("src/data/habitat_outlines")
 
 local Navigation = {}
 
 local OUTLINE_NAME = "fishflingers_place_outline"
 local RIBBON_NAME = "fishflingers_route"
-local PREPARE_TICK = "fishflingers_distance_maps"
+local MAPS_CYCLE = "fishflingers_distance_maps"
+local TILES_PER_CYCLE = 10 -- of a map being made. There are 50 cycles a second, and a map has about 1,400 tiles.
 local OUTLINE_RGBA = 0x3399FFFF
 local OUTLINE_WIDTH = 1.5
 local RIBBON_RGBA = 0x40C0FFD0
-local RIBBON_HALF_WIDTH = 48 -- fine units each side of the route's centre line
 local HEIGHT_OFFSET = 40 -- fine units above the surface the shapes are drawn on, so the surface doesn't hide them
 local FINE_PER_TILE = 512
--- Both sides of each quad, so the ribbon shows from any angle.
-local QUAD_TRIS = { 0, 1, 2, 0, 2, 3, 2, 1, 0, 3, 2, 0 }
--- The first listed barrel beside the tile, or nil. A route's last tile is always beside one.
-local function barrelBeside(x, z)
-    for _, barrel in ipairs(Barrels) do
-        if math.abs(barrel[1] - x) <= 1 and math.abs(barrel[2] - z) <= 1 then return barrel end
-    end
-    return nil
-end
+local RIBBON_HALF_WIDTH = 48 / FINE_PER_TILE -- tiles each side of the route's centre line
 
--- Each habitat's route ends, as tile keys: the walkable tiles beside one of its barrels.
-local function newRouteEnds()
-    local routeEnds = {}
-    for habitat in ipairs(Tackle.HABITATS) do
-        local ends = {}
-        routeEnds[habitat] = ends
-        for _, barrel in ipairs(Barrels) do
-            for _, direction in ipairs(Pathfinder.DIRECTIONS) do
-                local x, z = barrel[1] + direction[1], barrel[2] + direction[2]
-                if Habitats.isOutlined(habitat, x, z) and Habitats.isWalkable(x, z) then
-                    ends[#ends + 1] = Pathfinder.key(x, z)
-                end
-            end
-        end
-    end
-    return routeEnds
-end
-
-local routeEnds = nil -- by habitat, while navigation runs
--- Each habitat's distance map, made once a visit: the tiles, barrels and fence never change.
-local distanceMapByHabitat = {}
-local shownHabitat = nil -- the habitat shown: nil while none is, or after drawing it failed
-local waitingFor = nil -- the habitat to draw once the instance's heights are available
+local shownHabitat = nil -- the habitat the player is led to
 local level = nil -- the player's level, while a habitat is drawn
-local outline, ribbon = nil, nil
-local routeFromX, routeFromZ = nil, nil -- the player's tile the ribbon was last drawn from
-local outlineShown, ribbonShown = nil, false
+local outline, ribbon = nil, nil -- made once the instance's heights are available
+local drawnFrom = nil -- the player's tile the shapes were last set for
 
-local function distanceMapFor(habitat)
-    if distanceMapByHabitat[habitat] == nil then
-        distanceMapByHabitat[habitat] = Pathfinder.distanceMapTo(routeEnds[habitat])
-    end
-    return distanceMapByHabitat[habitat]
-end
-
--- Makes the route ends when navigation starts. Making a habitat's distance map walks every walkable tile, so the maps
--- are made ahead of time, one habitat per tick.
+-- Makes the maps the routes follow ahead of time, the shown habitat's first.
 function Navigation.prepare()
-    routeEnds = newRouteEnds()
-    Event.ServerLogic.Subscribe(PREPARE_TICK, ErrorReport.guard("making the distance maps", function()
-        if shownHabitat ~= nil and distanceMapByHabitat[shownHabitat] == nil then
-            distanceMapFor(shownHabitat)
-            return
-        end
+    Pathfinder.startMaps()
+    Event.Logic.Subscribe(MAPS_CYCLE, ErrorReport.guard("making the distance maps", function()
+        if shownHabitat ~= nil and Pathfinder.extendMap(shownHabitat, TILES_PER_CYCLE) then return end
         for _, habitat in ipairs(Plan.ORDER) do
-            if distanceMapByHabitat[habitat] == nil then
-                distanceMapFor(habitat)
-                return
-            end
+            if Pathfinder.extendMap(habitat, TILES_PER_CYCLE) then return end
         end
-        Event.ServerLogic.Unsubscribe(PREPARE_TICK)
+        Event.Logic.Unsubscribe(MAPS_CYCLE)
     end))
 end
 
--- The ground's height at a point in tiles counted from the instance's corner.
+-- The ground's height at a point in tiles counted from the instance's corner, and whether it is available yet.
 local function heightAt(x, z, offsetType)
-    return (World.GetGroundHeight(level, math.floor((Habitats.cornerX + x) * FINE_PER_TILE),
-        math.floor((Habitats.cornerZ + z) * FINE_PER_TILE), offsetType))
+    return World.GetGroundHeight(level, math.floor((Habitats.cornerX + x) * FINE_PER_TILE),
+        math.floor((Habitats.cornerZ + z) * FINE_PER_TILE), offsetType)
+end
+
+-- The height someone stands at in the middle of a tile, and whether it is available. The heights are kept while
+-- navigation runs, as the island is the same in every game.
+local standingHeights = {}
+local function standingHeight(tile, x, z)
+    if standingHeights[tile] ~= nil then return standingHeights[tile], true end
+    local height, available = heightAt(x + 0.5, z + 0.5, HeightOffsetType.LOCATION)
+    if available then standingHeights[tile] = height end
+    return height, available
 end
 
 -- A world position from a point in tiles counted from the instance's corner (x + 0.5 is a tile's middle).
@@ -101,41 +64,15 @@ local function newInstance(name, rgba)
     return instance
 end
 
--- An outline point's height: the highest of the ground there and the tiles stood on beside it. outlineShape
--- uses the highest of these for the whole outline so the line never clips into the ground.
-local NUDGES = { -0.75, 0, 0.75 }
-local function pointHeight(habitat, x, z)
-    local highest = heightAt(x, z, HeightOffsetType.NONE)
-    for _, nudgeX in ipairs(NUDGES) do
-        for _, nudgeZ in ipairs(NUDGES) do
-            local tileX, tileZ = math.floor(x + nudgeX), math.floor(z + nudgeZ)
-            if Habitats.isOutlined(habitat, tileX, tileZ) and Habitats.isWalkable(tileX, tileZ) then
-                highest = math.max(highest, heightAt(tileX + 0.5, tileZ + 0.5, HeightOffsetType.LOCATION))
-            end
-        end
-    end
-    return highest
-end
+-- By habitat, the highest ground under its outline and its tiles beside it, as read in game: the island is the same in
+-- every game. The whole outline is drawn above that, so the line never clips into the ground.
+local OUTLINE_HEIGHTS = { 1224, 992, 608, 384 }
 
--- The habitat's outline. Its lines are sampled every half tile for the height needed.
-local SAMPLES_PER_TILE = 2
 local function outlineShape(habitat)
-    local loops, highest = HabitatOutlines[habitat], -math.huge
-    for _, loop in ipairs(loops) do
-        for index = 1, #loop, 2 do
-            local x, z = loop[index], loop[index + 1]
-            local nextX, nextZ = loop[index + 2] or loop[1], loop[index + 3] or loop[2]
-            local count = math.max(1, math.ceil(math.max(math.abs(nextX - x), math.abs(nextZ - z)) * SAMPLES_PER_TILE))
-            for sample = 0, count - 1 do
-                local pointX, pointZ = x + (nextX - x) * sample / count, z + (nextZ - z) * sample / count
-                highest = math.max(highest, pointHeight(habitat, pointX, pointZ))
-            end
-        end
-    end
-    local points, lines = {}, {}
-    for _, loop in ipairs(loops) do
+    local points, lines, height = {}, {}, OUTLINE_HEIGHTS[habitat]
+    for _, loop in ipairs(HabitatOutlines[habitat]) do
         local first = #points
-        for index = 1, #loop, 2 do points[#points + 1] = worldPoint(loop[index], loop[index + 1], highest) end
+        for index = 1, #loop, 2 do points[#points + 1] = worldPoint(loop[index], loop[index + 1], height) end
         local count = #points - first
         for index = 0, count - 1 do
             lines[#lines + 1] = first + index
@@ -147,144 +84,90 @@ local function outlineShape(habitat)
     return shape
 end
 
--- Turns a single centre line into a flat ribbon with width. It ensures different segments meet flush.
-local function ribbonEdges(pointX, pointZ, count, half, leftX, leftZ, rightX, rightZ)
-    local directionX, directionZ = {}, {}
-    for position = 1, count - 1 do
-        local segmentX, segmentZ = pointX[position + 1] - pointX[position], pointZ[position + 1] - pointZ[position]
-        local length = math.sqrt(segmentX ^ 2 + segmentZ ^ 2)
-        directionX[position], directionZ[position] = segmentX / length, segmentZ / length
+-- The triangles of a ribbon of so many pieces, each with both sides so it shows from any angle. A piece's points are
+-- left, right, next left and next right.
+local PIECE_TRIS = { 0, 1, 3, 0, 3, 2, 3, 1, 0, 2, 3, 0 }
+local tris = {} -- for as many pieces as were needed so far
+local function trisFor(pieces)
+    for piece = #tris // #PIECE_TRIS, pieces - 1 do
+        for _, corner in ipairs(PIECE_TRIS) do tris[#tris + 1] = piece * 2 + corner end
     end
-    for position = 1, count do
-        local hasBefore, hasAfter = position > 1, position < count
-        local beforeX, beforeZ = directionX[position - 1], directionZ[position - 1]
-        local afterX, afterZ = directionX[position], directionZ[position]
-        local x, z = pointX[position], pointZ[position]
-        local offsetX, offsetZ
-        if hasBefore and hasAfter then
-            local normalX, normalZ = -beforeZ - afterZ, beforeX + afterX
-            local size = math.sqrt(normalX ^ 2 + normalZ ^ 2)
-            local reach = half / ((normalX * -beforeZ + normalZ * beforeX) / size)
-            offsetX, offsetZ = normalX / size * reach, normalZ / size * reach
-        else
-            local alongX, alongZ = hasAfter and afterX or beforeX, hasAfter and afterZ or beforeZ
-            offsetX, offsetZ = -alongZ * half, alongX * half
-            local outward = hasAfter and -half or half
-            x, z = x + alongX * outward, z + alongZ * outward
-        end
-        leftX[position], leftZ[position] = x + offsetX, z + offsetZ
-        rightX[position], rightZ[position] = x - offsetX, z - offsetZ
-    end
+    return table.move(tris, 1, pieces * #PIECE_TRIS, 1, {})
 end
 
--- The route as a flat ribbon through the middle of each tile.
-local function ribbonShape(route, barrel)
-    local pointX, pointZ, heights = {}, {}, {}
-    for index, tile in ipairs(route) do
-        local point = worldPoint(tile[1] + 0.5, tile[2] + 0.5, 0)
-        pointX[index], pointZ[index] = point.x, point.z
-        heights[index] = heightAt(tile[1] + 0.5, tile[2] + 0.5, HeightOffsetType.LOCATION) + HEIGHT_OFFSET
-    end
-    local point = worldPoint(barrel[1] + 0.5, barrel[2] + 0.5, 0)
-    pointX[#route + 1], pointZ[#route + 1], heights[#route + 1] = point.x, point.z, heights[#route]
-    local count = #route + 1
-    local leftX, leftZ, rightX, rightZ = {}, {}, {}, {}
-    ribbonEdges(pointX, pointZ, count, RIBBON_HALF_WIDTH, leftX, leftZ, rightX, rightZ)
-    local positions, tris, rgba = {}, {}, {}
-    for index = 1, count - 1 do
-        local first = #positions
-        positions[first + 1] = Vector3.new(leftX[index], heights[index], leftZ[index])
-        positions[first + 2] = Vector3.new(rightX[index], heights[index], rightZ[index])
-        positions[first + 3] = Vector3.new(rightX[index + 1], heights[index + 1], rightZ[index + 1])
-        positions[first + 4] = Vector3.new(leftX[index + 1], heights[index + 1], leftZ[index + 1])
-        for corner = 1, 4 do rgba[first + corner] = 0xFFFFFFFF end
-        for _, corner in ipairs(QUAD_TRIS) do tris[#tris + 1] = first + corner end
+-- The route as a flat ribbon through the middles of its tiles, with a point each side of every middle. Where the route
+-- turns the two lie halfway through the turn, so the pieces meet flush.
+local DIAGONAL = math.sqrt(0.5) -- how far a diagonal step of length 1 goes along each axis
+local function ribbonShape(route)
+    local positions, height = {}, nil
+    local beforeX, beforeZ, afterX, afterZ = nil, nil, nil, nil -- the directions into and out of the point
+    local x, z = Pathfinder.position(route[1])
+    for index = 1, #route do
+        local nextX, nextZ, outward = nil, nil, 0
+        if index < #route then
+            nextX, nextZ = Pathfinder.position(route[index + 1])
+            afterX, afterZ = nextX - x, nextZ - z
+            if afterX ~= 0 and afterZ ~= 0 then afterX, afterZ = afterX * DIAGONAL, afterZ * DIAGONAL end
+            height = standingHeight(route[index], x, z)
+        end
+        if index == 1 then outward = -RIBBON_HALF_WIDTH elseif index == #route then outward = RIBBON_HALF_WIDTH end
+        beforeX, beforeZ = beforeX or afterX, beforeZ or afterZ
+        local reach = RIBBON_HALF_WIDTH / (1 + beforeX * afterX + beforeZ * afterZ)
+        local sideX, sideZ = -(beforeZ + afterZ) * reach, (beforeX + afterX) * reach
+        local middleX, middleZ = x + 0.5 + afterX * outward, z + 0.5 + afterZ * outward
+        positions[#positions + 1] = worldPoint(middleX + sideX, middleZ + sideZ, height)
+        positions[#positions + 1] = worldPoint(middleX - sideX, middleZ - sideZ, height)
+        x, z, beforeX, beforeZ = nextX, nextZ, afterX, afterZ
     end
     local shape = ShapeData.new()
-    shape.positions, shape.tris, shape.rgba = positions, tris, rgba
+    shape.positions, shape.tris = positions, trisFor(#route - 1)
     return shape
 end
 
-local function showRibbon(shown)
-    if ribbonShown ~= shown then
-        ribbonShown = shown
-        ribbon.visible = shown
-    end
+-- Draws the outline and makes the ribbon, once the instance's heights are available.
+local function makeShapes(x, z)
+    level = Player.GetEntity().coordGrid.level
+    local _, available = heightAt(x + 0.5, z + 0.5, HeightOffsetType.NONE)
+    if not available then return end
+    outline = newInstance(OUTLINE_NAME, OUTLINE_RGBA)
+    outline.lineWidth = OUTLINE_WIDTH
+    outline:SetShapeData(outlineShape(shownHabitat))
+    ribbon = newInstance(RIBBON_NAME, RIBBON_RGBA)
+    ribbon.visible = false
 end
 
--- Called each tick of a game with the player's tile: draws a habitat waiting for heights, hides the
--- shapes while the player is on one of the shown habitat's tiles, and redraws the ribbon after a move.
+-- Called each tick of a game with the player's tile. After a move it draws the ribbon again, or hides the shapes while
+-- the player is on one of the habitat's tiles.
 function Navigation.update(x, z)
-    if waitingFor ~= nil then return Navigation.showHabitat(waitingFor) end
     if shownHabitat == nil then return end
-    local inside = Habitats.at(x, z) == shownHabitat
-    if outlineShown ~= not inside then
-        outlineShown = not inside
-        outline.visible = not inside
-    end
-    if inside then
-        showRibbon(false)
-        routeFromX, routeFromZ = nil, nil
-    -- When navigation starts during a game (the plugin loading, or the setting turned on) the distance map isn't made
-    -- yet, and making it in the same call could take most of a second, so the ribbon waits for the next tick.
-    elseif distanceMapByHabitat[shownHabitat] ~= nil and (x ~= routeFromX or z ~= routeFromZ) then
-        routeFromX, routeFromZ = x, z
-        local route = Pathfinder.route(distanceMapFor(shownHabitat), x, z)
-        if route ~= nil then
-            local last = route[#route]
-            ribbon:SetShapeData(ribbonShape(route, barrelBeside(last[1], last[2])))
-        end
-        showRibbon(route ~= nil)
-    end
+    local tile, inside = Pathfinder.tileAt(x, z), Habitats.at(x, z) == shownHabitat
+    if outline == nil and not inside then makeShapes(x, z) end
+    if outline == nil or tile == drawnFrom then return end
+    local route = not inside and Pathfinder.route(shownHabitat, tile) or nil
+    if route ~= nil then ribbon:SetShapeData(ribbonShape(route)) end
+    outline.visible, ribbon.visible = not inside, route ~= nil
+    drawnFrom = (inside or route ~= nil) and tile or nil -- without a route yet, it is tried again next tick
 end
 
 function Navigation.clear()
     if outline ~= nil then outline:Destroy() end
     if ribbon ~= nil then ribbon:Destroy() end
-    shownHabitat, waitingFor, outline, ribbon, routeFromX, routeFromZ = nil, nil, nil, nil, nil, nil
-    outlineShown, ribbonShown = nil, false
+    shownHabitat, outline, ribbon, drawnFrom = nil, nil, nil, nil
 end
 
--- Draws the habitat's outline once standing heights are available.
-local function drawHabitat(habitat)
-    Navigation.clear()
-    level = Player.GetEntity().coordGrid.level
-    local x, z = Habitats.playerTile()
-    local _, available = World.GetGroundHeight(level, math.floor((Habitats.cornerX + x + 0.5) * FINE_PER_TILE),
-        math.floor((Habitats.cornerZ + z + 0.5) * FINE_PER_TILE), HeightOffsetType.NONE)
-    if not available then
-        waitingFor = habitat
-        return
-    end
-    outline = newInstance(OUTLINE_NAME, OUTLINE_RGBA)
-    outline.lineWidth = OUTLINE_WIDTH
-    outline:SetShapeData(outlineShape(habitat))
-    ribbon = newInstance(RIBBON_NAME, RIBBON_RGBA)
-    ribbon.visible = false
-    shownHabitat = habitat
-    Navigation.update(x, z)
-end
-
--- The walking distance from the player's tile to the habitat.
-function Navigation.walkDistanceFromPlayer(habitat)
-    local distanceMap = distanceMapByHabitat[habitat]
-    if distanceMap == nil then return nil end
-    local x, z = Habitats.playerTile()
-    return Pathfinder.walkDistanceAt(distanceMap, x, z)
-end
-
--- Leads the player to the habitat.
+-- Leads the player to the habitat, or nowhere when it is nil.
 function Navigation.showHabitat(habitat)
-    if habitat == nil then return Navigation.clear() end
     if shownHabitat == habitat then return end
-    drawHabitat(habitat)
+    Navigation.clear()
+    shownHabitat = habitat
+    Navigation.update(Habitats.playerTile())
 end
 
--- Drops everything navigation holds, when it stops: it is made again when it next starts.
 function Navigation.release()
-    Event.ServerLogic.Unsubscribe(PREPARE_TICK)
+    Event.Logic.Unsubscribe(MAPS_CYCLE)
     Navigation.clear()
-    routeEnds, distanceMapByHabitat = nil, {}
+    Pathfinder.forgetMaps()
+    standingHeights, tris = {}, {}
 end
 
 return Navigation
