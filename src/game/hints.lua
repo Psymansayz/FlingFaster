@@ -8,7 +8,6 @@ local Hints = {}
 local SKIPPED_WORDS = { dock = true, is = true, hook = true, bait = true, weight = true,
     range = true, distance = true, dist = true, at = true, the = true }
 for name in pairs(Tackle.HABITAT_BY_NAME) do SKIPPED_WORDS[name] = true end
-local MOST_SKIPPED_WORDS = 3
 -- Forms read as one word: a pair of distances ("1-2", "1 / 2", "1+2", "1&2", "1,2", "1 or 2" and "1 and 2" are "12"),
 -- "b/w" (single letters only: the words of "salmon/dock/shrimp", a call players use, stay apart) and
 -- "far, but not too far" (middle).
@@ -51,7 +50,7 @@ function Hints.fromFishermanLine(line)
     local text = string.lower(string.gsub(string.gsub(line, "<br>", " "), "<[^>]*>", ""))
     local species = speciesIn(text)
     if species == nil then return nil end
-    local habitat = Tackle.HABITAT_BY_NAME[string.match(text, "at the (%a+)") or ""]
+    local habitat = Tackle.HABITAT_BY_NAME[string.match(text, "at the (%a+)")]
     local letters = string.gsub(text, "%A", "")
     for index, phrase in ipairs(Tackle.HINT_PHRASES) do
         if string.find(letters, PHRASE_LETTERS[index], 1, true) then return species, phrase[2], habitat end
@@ -63,15 +62,15 @@ end
 
 -- The hint word a typed shorthand/variant means.
 local function hintWordOf(word)
-    return Tackle.HINT_WORDS[word] or Tackle.HINT_WORDS[string.match(word, "^(.+)s$") or ""]
+    return Tackle.HINT_WORDS[word] or Tackle.HINT_WORDS[string.match(word, "^(.+)s$")]
 end
 
 -- A hint from a player may mention the colour and kind of bait in any order.
 -- Ignore the colour if the player specifies a bait that is only one colour.
 local function hintWordAt(words, index)
-    local first, second = words[index] or "", words[index + 1] or ""
+    local first, second = words[index] or "", words[index + 1]
     local kind, colour = KIND_BY_WORD[first] or KIND_BY_WORD[second], COLOUR_BY_WORD[first] or COLOUR_BY_WORD[second]
-    local bait = kind and colour and Tackle.BAIT_BY_KIND[kind][colour]
+    local bait = kind and Tackle.BAIT_BY_KIND[kind][colour]
     if bait then return Tackle.BAIT_WORDS[bait] end
     return hintWordOf(COLOUR_BY_WORD[first] and second or first)
 end
@@ -89,9 +88,7 @@ function Hints.fromChat(message)
         local species = Tackle.SPECIES_BY_NAME[word]
         if species ~= nil then
             local hintIndex = index + 1
-            while SKIPPED_WORDS[words[hintIndex]] and hintIndex <= index + MOST_SKIPPED_WORDS do
-                hintIndex = hintIndex + 1
-            end
+            while SKIPPED_WORDS[words[hintIndex]] do hintIndex = hintIndex + 1 end
             local hintWord = hintWordAt(words, hintIndex)
             if hintWord ~= nil then return species, hintWord end
         end

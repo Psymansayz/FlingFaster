@@ -42,15 +42,12 @@ local function open(gameRows)
     gameRows.hidden = true
 end
 
--- Gives the panel back to the game.
+-- Gives the panel back to the game. If the overlay was loaded again, its rows show and the plugin's are already gone.
 function Scoreboard.close()
     local gameRows = layer ~= nil and ui.Interfaces:GetComponent(GameIds.scoreRows)
-    if gameRows then
+    if gameRows and gameRows.hidden then
         gameRows.hidden = false
-        pcall(function()
-            local _ = _ENV -- the client refuses Destroy from a function without it, which this one wouldn't have
-            layer:Destroy()
-        end)
+        layer:Destroy()
     end
     layer = nil
 end
@@ -60,10 +57,7 @@ end
 function Scoreboard.update()
     local gameRows = ui.Interfaces:GetComponent(GameIds.scoreRows)
     if gameRows == nil then return end
-    if layer == nil or not gameRows.hidden then
-        Scoreboard.close()
-        open(gameRows)
-    end
+    if layer == nil or not gameRows.hidden then open(gameRows) end
     local assists = ui.Interfaces:GetComponent(GameIds.totalAssistsText).content
     local scores = { tostring(GameIds.totalFish.value), tostring(GameIds.totalWeight.value),
         GameIds.totalBigFish.value .. "/3", assists .. "/6" }

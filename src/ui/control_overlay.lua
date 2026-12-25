@@ -112,7 +112,6 @@ function ControlOverlay.open()
         flashed = false, -- whether the Ratings outline and message have their flashed look
         flashSeconds = 0, -- the time since that last changed
         buttonHidden = false, -- whether the plugin hid the game's minigames button under the message
-        lineHidden = false, -- whether the plugin hid the game's no-minigame line under the hint
         watched = {}, -- components the boxes were last placed by, each with where it was then
         watching = false, -- whether the move watch runs
     }
@@ -239,7 +238,7 @@ local function placeShareMessage()
     if text ~= nil then x, y, width, height = watchedBox(GameIds.minigameWindow) end
     if x == nil then return hide(message) end
     local line = noMinigameLine()
-    if line ~= nil and not line.hidden then line.hidden, overlay.lineHidden = true, true end
+    if line ~= nil then line.hidden = true end
     setText(message, text)
     local origin, textHeight = overlay.layer.xyGlobal, lines * MESSAGE_LINE_HEIGHT
     place(message, x - origin.x, y + (height - textHeight) // 2 - origin.y, width, textHeight)
@@ -291,7 +290,7 @@ end
 local function hasMoved()
     -- The game shows its no-minigame line again when the minigame window is moved, so while the hint shows over it
     -- it is hidden again.
-    if overlay.lineHidden and not overlay.shareMessage.hidden then
+    if not overlay.shareMessage.hidden then
         local line = noMinigameLine()
         if line ~= nil and not line.hidden then return true end
     end
@@ -336,7 +335,7 @@ function ControlOverlay.close()
     local cast = overlay.castListened and ui.Interfaces:GetComponent(GameIds.castButton)
     if cast then pcall(function() cast:Unsubscribe(ui.Hook.ONCLICK, CAST_CLICK) end) end
     showMinigamesButton()
-    local line = overlay.lineHidden and noMinigameLine()
+    local line = noMinigameLine()
     if line then line.hidden = false end
     if not boxesGone() then
         pcall(function()
@@ -401,8 +400,6 @@ end
 function ControlOverlay.show(wanted)
     if overlay == nil then return end
     overlay.wanted = wanted
-    -- Once a game has started, the minigame window is the game's again and so is its line.
-    if shareMessageText() == nil then overlay.lineHidden = false end
     ControlOverlay.refresh()
 end
 

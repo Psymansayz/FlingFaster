@@ -4,12 +4,11 @@
 local Location = {}
 
 -- The waiting area is map square 40,55 on level 0, and the competition is an instance copied from it.
-local LEVEL = 0
 local MAP_SQUARE_X = 40
 local MAP_SQUARE_Z = 55
 
 local function isSourceSquare(tile)
-    return tile ~= nil and tile.level == LEVEL and tile.mapSquareX == MAP_SQUARE_X and tile.mapSquareZ == MAP_SQUARE_Z
+    return tile ~= nil and tile.mapSquareX == MAP_SQUARE_X and tile.mapSquareZ == MAP_SQUARE_Z
 end
 
 -- Whether the player and the game's interfaces are there. While logging in they may not be yet.

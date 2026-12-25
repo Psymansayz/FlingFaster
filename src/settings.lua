@@ -64,12 +64,13 @@ end
 
 local function closePage()
     if settingsView ~= nil then
-        pcall(function() settingsView:Destroy() end)
+        settingsView:Destroy()
         settingsView = nil
     end
 end
 
 local function buildPage(parent)
+    closePage()
     settingsView = prettyui.SimpleView.new(parent, {
         categoryID = "auto", width = parent.width, height = parent.height,
     })
@@ -95,7 +96,6 @@ local function buildPage(parent)
 end
 
 Event.SettingsLayerReady.Subscribe("fishflingers_settings", function(event)
-    closePage()
     ErrorReport.run("building the settings page", buildPage, event.component)
 end)
 
