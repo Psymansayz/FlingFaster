@@ -1,4 +1,4 @@
--- Reads the competition data from the game: the countdown to the next game, catches, the control panel's choices, the
+-- Reads the competition data from the game: the countdown, catches, the control panel's choices, the
 -- Ratings interface, the big fish variable, the depletion level, and hints from the fisherman and from chat.
 -- These are only listened to while the player is in the minigame lobby or in a game.
 
@@ -16,6 +16,9 @@ local PERMISSION_SUBSCRIPTION = "fishflingers_permission"
 local DIALOGUE_FRAMES = "fishflingers_dialogue_frames"
 local RATINGS_TICK = "fishflingers_ratings_tick"
 local RATINGS_FRAMES = "fishflingers_ratings_frames"
+
+local GAME_TICKS = 1000
+local SECONDS_PER_TICK = 0.6
 
 -- The number of frames we read dialogue boxes for after a dialogue varp is seen, and Ratings after each tick.
 local FRAMES_TO_WATCH = 8
@@ -35,7 +38,7 @@ local chatWanted = false
 local heavyCatchCount = nil -- FISHCOMP_HEAVY_FISH_CAUGHT as last read
 local lineTackle = nil -- the tackle on the line as last seen, as "bait,hook,distance"
 
--- The seconds left on the countdown to the next game.
+-- The seconds left on the status overlay's countdown: to the next game, or in a game to its end.
 function Competition.countdownSeconds()
     local minutes = ui.Interfaces:GetComponent(GameIds.countdownMinutes)
     local seconds = ui.Interfaces:GetComponent(GameIds.countdownSeconds)
@@ -44,15 +47,23 @@ function Competition.countdownSeconds()
     return left > 0 and left or nil
 end
 
+-- The ticks since the game started, by its countdown, as the plugin may have loaded during the game.
+function Competition.gameTick()
+    return GAME_TICKS - (Competition.countdownSeconds() or 0) / SECONDS_PER_TICK
+end
+
 local function readCatch()
+    local bigFish = GameIds.resultBigFish.value
     local catch = {
+        ownBigFish = bigFish == 1,
+        assist = bigFish == 2,
         species = GameIds.resultFish.value,
         habitat = GameIds.resultHabitat.value,
         tackle = Solver.tackle(GameIds.resultBait.value, GameIds.resultHook.value, GameIds.resultDistance.value),
         rating = math.floor(GameIds.resultRating.value * Solver.PERFECT / 100 + 0.5), -- in sixths
         -- A big fish weighs far more than its species' other catches (up to 250 kg, the others at most
         -- 199), so its weight isn't kept.
-        weight = GameIds.resultBigFish.value == 0 and GameIds.resultWeight.value or nil,
+        weight = bigFish == 0 and GameIds.resultWeight.value or nil,
     }
     local depletionText = ui.Interfaces:GetComponent(GameIds.depletionLevelText)
     if depletionText ~= nil then Competition.depletionLevels[catch.habitat] = tonumber(depletionText.content) end

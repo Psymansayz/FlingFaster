@@ -107,7 +107,7 @@ function ControlOverlay.open()
         guard = newGuard(parent),
         wanted = {}, -- as last given to ControlOverlay.show
         buttons = {}, -- the component ids to outline
-        castNeeded = false, -- walked into a habitat, with no Cast click, catch or change of the line's tackle since
+        castNeeded = false, -- walked into a habitat or got a big fish, and neither cast nor caught another fish since
         castListened = false, -- whether the Cast click listener was subscribed
         flashed = false, -- whether the Ratings outline and message have their flashed look
         flashSeconds = 0, -- the time since that last changed
@@ -391,7 +391,7 @@ end
 
 -- What to show. Each call gives all of it, and what isn't given isn't shown:
 --   tackle: outlines the buttons that still need clicking for it
---   atHabitat: standing in the habitat the tackle is for, so Cast is outlined too
+--   atHabitat: standing in the habitat the tackle is for and able to cast, so Cast is outlined too
 --   destination: the habitat the player is being sent to, while they are away from it
 --   ratings: asks the player to open Ratings
 --   askForHint: asks the player to get the fisherman's hint

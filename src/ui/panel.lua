@@ -1,5 +1,5 @@
 -- The helper's panel: a table of each fish's known information. Clicking a row chooses its fish, and clicking it again
--- lets it go.
+-- lets it go. Dragging its edges resizes it, and its texts take the largest font that fits, so it needs no scroll bar.
 
 local Tackle = require("src/data/tackle")
 local GameIds = require("src/data/game_ids")
@@ -9,14 +9,24 @@ local ErrorReport = require("src/error_report")
 
 local Panel = {}
 
-local ROW_HEIGHT = 26
-local TABLE_HEIGHT = ROW_HEIGHT * (#Tackle.SPECIES + 1) -- the header and a row a fish, so no scroll bar shows
+local ROW_COUNT = #Tackle.SPECIES + 1 -- the header and a row a fish
 local BORDER = 4
-local CELL_PADDING = 8
-local CELL_FONT = config.Font.MUSEO_SANS_13PT_REGULAR
-local HEADER_FONT = config.Font.MUSEO_SANS_15PT_BOLD
-local CELL_FONT_ID = id.Font.MUSEO_SANS_13PT_REGULAR
+-- The fonts for the cells and the header, smallest first, the lowest row that both fit in, and the room beside a text.
+local SIZES = {
+    { cellFont = "MUSEO_SANS_11PT_REGULAR", headerFont = "MUSEO_SANS_11PT_REGULAR", rowHeight = 16, padding = 4 },
+    { cellFont = "MUSEO_SANS_13PT_REGULAR", headerFont = "MUSEO_SANS_15PT_BOLD", rowHeight = 23, padding = 8 },
+    { cellFont = "MUSEO_SANS_15PT_REGULAR", headerFont = "MUSEO_SANS_17PT_BOLD", rowHeight = 26, padding = 8 },
+    { cellFont = "MUSEO_SANS_17PT_REGULAR", headerFont = "MUSEO_SANS_19PT_BOLD", rowHeight = 29, padding = 8 },
+    { cellFont = "MUSEO_SANS_19PT_REGULAR", headerFont = "MUSEO_SANS_21PT_BOLD", rowHeight = 32, padding = 8 },
+    { cellFont = "MUSEO_SANS_21PT_REGULAR", headerFont = "MUSEO_SANS_24PT_BOLD", rowHeight = 36, padding = 8 },
+    { cellFont = "MUSEO_SANS_24PT_REGULAR", headerFont = "MUSEO_SANS_27PT_BOLD", rowHeight = 41, padding = 8 },
+}
+local SMALLEST, DEFAULT = SIZES[1], SIZES[2]
+local DEFAULT_ROW_HEIGHT = 26
 local CELL_RGBA = 0xE7D7B0FF
+local HEADER_RGBA = 0xF2C66DFF
+local HEADER_FILL, HEADER_TOP_LINE, HEADER_BOTTOM_LINE = 0x2A231BFF, 0x3A3024FF, 0x6B5530FF
+local ODD_ROW_FILL, EVEN_ROW_FILL = 0x13110EFF, 0x181510FF
 local MOST_CHOICES_LISTED = 2
 local UNCERTAIN_COLOUR = "<col=a2967b>" -- CELL_RGBA, dimmer
 local CONFIRMED_COLOUR = "<col=00ff00>"
@@ -28,9 +38,10 @@ Panel.chosenFish = nil -- the fish whose row is outlined, until the table closes
 Panel.onFishChosen = nil -- set by main.lua: a row was clicked
 
 local panel = nil
-local chosenOutline = nil
-local shownTexts = {} -- by row and column, the text each cell shows
-local cellTexts = {} -- by row and column, the cell's text component
+local grid = nil -- the layer that holds the rows and fills the panel
+-- By species, with the header at 0: its layer, its text components and the texts they show by column key, and the
+-- outline that marks it as chosen.
+local rows = {}
 
 local DISTANCE_NAMES = {}
 for distance = 1, Tackle.DISTANCE_COUNT do DISTANCE_NAMES[distance] = tostring(distance) end
@@ -51,30 +62,10 @@ local function choiceTexts(names, pairNames)
 end
 
 local function onRowClicked(species)
+    if Panel.chosenFish ~= nil then rows[Panel.chosenFish].outline.hidden = true end
     Panel.chosenFish = Panel.chosenFish ~= species and species or nil
-    chosenOutline:SetPos(0, ROW_HEIGHT * species) -- below the header
-    chosenOutline.hidden = Panel.chosenFish == nil
-    if Panel.chosenFish ~= nil then chosenOutline:MoveToFront() end
+    if Panel.chosenFish ~= nil then rows[species].outline.hidden = false end
     Panel.onFishChosen()
-end
-
-local function cellRenderer(key)
-    return function(cell, _, width, height, rowIndex)
-        cell.clickthrough = false
-        cell:Subscribe(ui.Hook.ONCLICK, function()
-            ErrorReport.run("a click on the table", onRowClicked, rowIndex)
-            return false
-        end)
-        local text = prettyui.NewComponent(ui.Text, cell)
-        text:SetPos(CELL_PADDING, 0)
-        text:SetSize(width - CELL_PADDING * 2, height)
-        text.font = CELL_FONT_ID
-        text.rgba = CELL_RGBA
-        text.maxLines = 1
-        text.alignVertical = ui.AlignMode.CENTRE
-        text.clickthrough = true
-        cellTexts[rowIndex][key] = text
-    end
 end
 
 -- Each column with every text it could show, so it can be exactly as wide as the widest.
@@ -86,47 +77,127 @@ local COLUMNS = {
     { key = "hook", label = "Hook", texts = choiceTexts(Tackle.HOOKS, HOOK_PAIR_NAMES) },
     { key = "distance", label = "Distance", texts = choiceTexts(DISTANCE_NAMES, DISTANCE_NAMES) },
 }
-for _, column in ipairs(COLUMNS) do column.render = cellRenderer(column.key) end
 
-local tableWidth = nil -- set with the columns' widths when the table is first built
-local function setColumnWidths()
-    tableWidth = 0
-    for _, column in ipairs(COLUMNS) do
-        local widest = HEADER_FONT:GetStringWidth(column.label, false)
-        for _, text in ipairs(column.texts) do widest = math.max(widest, CELL_FONT:GetStringWidth(text, false)) end
-        column.width = widest + CELL_PADDING * 2
-        tableWidth = tableWidth + column.width
+-- Sets the columns' widths and their sum for a size of the texts, the first time it is needed.
+local function measure(size)
+    if size.width ~= nil then return end
+    local cellFont, headerFont = config.Font[size.cellFont], config.Font[size.headerFont]
+    size.columnWidths, size.width = {}, 0
+    for index, column in ipairs(COLUMNS) do
+        local widest = headerFont:GetStringWidth(column.label, false)
+        for _, text in ipairs(column.texts) do widest = math.max(widest, cellFont:GetStringWidth(text, false)) end
+        size.columnWidths[index] = widest + size.padding * 2
+        size.width = size.width + size.columnWidths[index]
     end
+end
+
+-- The rectangle is as wide as its row, and as high unless a height is given.
+local function newFill(layer, rgba, height)
+    local fill = ui.Rectangle.new(layer)
+    fill:SetSize(0, height or 0, 1.0, height and 0 or 1.0)
+    fill.fill = true
+    fill.rgba = rgba
+    fill.clickthrough = true
+    return fill
+end
+
+-- What is made later is drawn over what was made before.
+local function newRow(species)
+    local isHeader = species == 0
+    local row = { layer = ui.Layer.new(grid), texts = {}, shown = {} }
+    newFill(row.layer, isHeader and HEADER_FILL or species % 2 == 1 and ODD_ROW_FILL or EVEN_ROW_FILL)
+    for _, column in ipairs(COLUMNS) do
+        local text = ui.Text.new(row.layer)
+        text.content = isHeader and column.label or ""
+        text.rgba = isHeader and HEADER_RGBA or CELL_RGBA
+        text.maxLines = 1
+        text.alignVertical = ui.AlignMode.CENTRE
+        text.clickthrough = true
+        row.texts[column.key] = text
+    end
+    if isHeader then
+        newFill(row.layer, HEADER_TOP_LINE, 1)
+        newFill(row.layer, HEADER_BOTTOM_LINE, 2):SetPos(0, -2, 0, 1.0)
+        return row
+    end
+    row.outline = ui.Rectangle.new(row.layer)
+    row.outline:SetSize(0, 0, 1.0, 1.0)
+    row.outline.fill = false
+    row.outline.rgba = CHOSEN_RGBA
+    row.outline.outlineThickness = CHOSEN_THICKNESS
+    row.outline.clickthrough = true
+    row.outline.hidden = true
+    row.layer.clickthrough = false
+    row.layer:Subscribe(ui.Hook.ONCLICK, function()
+        ErrorReport.run("a click on the table", onRowClicked, species)
+        return false
+    end)
+    return row
+end
+
+-- The largest size of the texts that fits, or the smallest.
+local function sizeFor(width, height)
+    local fitting = SMALLEST
+    for _, size in ipairs(SIZES) do
+        if size.rowHeight * ROW_COUNT > height then break end
+        measure(size)
+        if size.width > width then break end
+        fitting = size
+    end
+    return fitting
+end
+
+-- Spreads the rows and columns over the panel, whatever its size.
+local function layOut()
+    local width, height = math.floor(grid.width), math.floor(grid.height)
+    local size = sizeFor(width, height)
+    for index = 0, #rows do
+        local row, top, bottom = rows[index], height * index // ROW_COUNT, height * (index + 1) // ROW_COUNT
+        row.layer:SetPos(0, top)
+        row.layer:SetSize(width, bottom - top)
+        local font, left, widths = id.Font[index == 0 and size.headerFont or size.cellFont], 0, 0
+        for number, column in ipairs(COLUMNS) do
+            widths = widths + size.columnWidths[number]
+            local text, right = row.texts[column.key], width * widths // size.width
+            text:SetPos(left + size.padding, 0)
+            text:SetSize(right - left - size.padding * 2, bottom - top)
+            text.font = font
+            left = right
+        end
+    end
+end
+
+local function onResize()
+    layOut()
+    Settings.setPanelSize(panel.root.x, panel.root.y, panel.root.width, panel.root.height)
 end
 
 local function build()
     local parent = ui.Interfaces:GetComponent(GameIds.uiLayer)
-    if tableWidth == nil then setColumnWidths() end
+    measure(SMALLEST)
+    measure(DEFAULT)
     local x, y = Settings.panelPosition()
+    local width, height = Settings.panelSize()
     panel = prettyui.Panel.new(parent, {
-        categoryID = "auto", x = x, y = y, scrollable = false,
-        width = tableWidth + BORDER * 2, height = TABLE_HEIGHT + BORDER * 2,
+        categoryID = "auto", x = x, y = y, scrollable = false, resizable = true,
+        width = math.min(width or DEFAULT.width + BORDER * 2, parent.width), -- the window may be smaller than before
+        height = math.min(height or DEFAULT_ROW_HEIGHT * ROW_COUNT + BORDER * 2, parent.height),
+        minWidth = SMALLEST.width + BORDER * 2, minHeight = SMALLEST.rowHeight * ROW_COUNT + BORDER * 2,
         onPositionChange = function(_, movedX, movedY) Settings.setPanelPosition(movedX, movedY) end,
     })
-    for species = 1, #Tackle.SPECIES do shownTexts[species], cellTexts[species] = {}, {} end
-    -- panel:AddTable would build a second, hidden table for the pop-out, which isn't used.
-    prettyui.Table.new(panel.content, {
-        width = tableWidth, height = TABLE_HEIGHT, rowHeight = ROW_HEIGHT, headerHeight = ROW_HEIGHT,
-        padding = CELL_PADDING, columns = COLUMNS, rows = shownTexts,
-    })
-    chosenOutline = ui.Rectangle.new(panel.content) -- not by PrettyUI, whose components may be drawn under the table
-    chosenOutline:SetSize(tableWidth, ROW_HEIGHT)
-    chosenOutline.fill = false
-    chosenOutline.rgba = CHOSEN_RGBA
-    chosenOutline.outlineThickness = CHOSEN_THICKNESS
-    chosenOutline.clickthrough = true
-    chosenOutline.hidden = true
+    grid = ui.Layer.new(panel.content)
+    grid:SetSize(0, 0, 1.0, 1.0)
+    for species = 0, #Tackle.SPECIES do rows[species] = newRow(species) end
+    layOut()
+    -- The client sends this only to components whose size follows another's, so not to the panel itself.
+    grid:Subscribe(ui.Hook.ONRESIZE, function() ErrorReport.run("resizing the table", onResize) end)
 end
 
 function Panel.close()
     if panel == nil then return end
+    Settings.savePanelSize()
     panel:Destroy()
-    panel, chosenOutline, shownTexts, cellTexts, Panel.chosenFish = nil, nil, {}, {}, nil
+    panel, grid, rows, Panel.chosenFish = nil, nil, {}, nil
 end
 
 function Panel.open()
@@ -157,9 +228,10 @@ local function partText(species, part, names, pairNames)
 end
 
 local function setCell(species, key, text)
-    if shownTexts[species][key] ~= text then
-        shownTexts[species][key] = text
-        cellTexts[species][key].content = text
+    local row = rows[species]
+    if row.shown[key] ~= text then
+        row.shown[key] = text
+        row.texts[key].content = text
     end
 end
 

@@ -1,7 +1,6 @@
 -- Which habitat Cast fishes from each walkable tile (src/data/island_tiles.lua, mapped from casts in game), in tiles
 -- counted from the instance's south-west corner, and the player's tile. Navigation's outline of a habitat
--- (src/data/habitat_outlines.lua) is traced round its tiles, which it takes its route ends from, and the advice
--- keeps to the habitat the player walks into.
+-- (src/data/habitat_outlines.lua) is traced round its tiles, and the advice keeps to the habitat the player walks into.
 
 local IslandTiles = require("src/data/island_tiles")
 local Tackle = require("src/data/tackle")
