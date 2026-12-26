@@ -1,9 +1,8 @@
 -- Development only, for dev/cast_map.lua: the walking distance from every tile of the island to a set of route ends,
--- worked out in one go. The plugin found its routes with this up to 1.0.0. Its src/game/pathfinder.lua now makes a map
--- for each habitat's barrels only, a few tiles at a time.
+-- worked out in one go. The plugin's own routes are written by dev/tools/export_routes.py.
 
 local IslandTiles = require("src/data/island_tiles")
-local WaitingArea = require("src/data/waiting_area")
+local WaitingArea = require("dev/data/waiting_area")
 
 local WalkDistances = {}
 

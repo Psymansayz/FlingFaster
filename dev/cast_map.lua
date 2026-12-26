@@ -26,8 +26,8 @@
 
 local Tackle = require("src/data/tackle")
 local IslandTiles = require("src/data/island_tiles")
-local Pen = require("src/data/waiting_area")
-local Barrels = require("src/data/barrels")
+local Pen = require("dev/data/waiting_area")
+local Barrels = require("dev/data/barrels")
 local DrawnZones = require("dev/drawn_zones")
 local WalkDistances = require("dev/walk_distances")
 
