@@ -14,7 +14,8 @@ fish could still want, and shows you what to try next, so you spend the game cat
   the distance, in the fewest clicks.
 - Once the control panel holds the tackle and you stand in the habitat it is for, Cast is outlined until you cast.
 - While a fish's tackle is unknown, each tackle suggested is the one expected to rule out the most of the tackles left,
-  and only tackles that could still be the right one are suggested.
+  and only tackles that could still be the right one are suggested. Between about equally good ones the choice is random,
+  so players who know the same try different tackles and find more by sharing.
 - Once every fish at a habitat is found, its tackle is that of its heaviest fish. With Navigation on, the tackle shown
   is for the habitat to fish next, also while you still stand in another one.
 
@@ -68,8 +69,11 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - In the waiting area, from 4:30 on the countdown, "GET HINT" in the minigame window reminds you to ask the fisherman.
   Once you have your hint it shows there under "Hint to share:" as shorthand to type in chat for others, such as "bass
   bw".
-- With the chat permission, other players' hints are read from chat from 4:30 on the countdown until a few seconds into
-  the game. Shorthand works, such as "salmon dbl", "cod 1-2" or "trout g moth". Private messages are not read.
+- With the chat permission, other players' hints are read from chat from 4:30 on the countdown. Shorthand works, such as
+  "salmon dbl", "cod 1-2" or "trout g moth", and so do several hints for a fish, such as "herring docks worm bw 1-2".
+  Private messages are not read.
+- During the game only whole tackles are read, such as "herring worm wood 3". The fish can be left out if the habitat is
+  named, by its first letter too: "docks/greenm wood,3" or "d1 greenm wood 3" is tried for a fish there that it fits.
 - Hints from other players can be wrong, so they are checked against everything else known. A hint that contradicts what
   is certain is set aside. When hints contradict each other the latest is believed, as it may be a correction. What they
   narrow shows dimmer in the table until it is confirmed.
@@ -122,8 +126,8 @@ fish could still want, and shows you what to try next, so you spend the game cat
 ## Permissions
 
 - Chat access (chatAccess, optional): to read other players' Fish Flingers hints from chat. Chat is read only from 4:30
-  on the countdown in the waiting area until about 3 seconds into a game, and private messages are not read. It is the
-  only permission, and everything else works without it.
+  on the countdown in the waiting area until the game ends, and private messages are not read. It is the only
+  permission, and everything else works without it.
 
 
 ## Special thanks

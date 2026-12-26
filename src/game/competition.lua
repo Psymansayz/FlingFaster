@@ -33,8 +33,9 @@ Competition.onKnowledgeChanged = nil -- a new hint, or a fish's habitat, tackle 
 Competition.bigFishHooked = false
 Competition.depletionLevels = {} -- as last seen at each habitat
 
--- From 4:30 on the countdown until a few ticks into the game, listen to chat for other players' hints.
-local chatWanted = false
+-- Chat is read for other players' hints from 4:30 on the countdown until the game ends, but only for whole tackles from
+-- a few ticks into the game.
+local chatWanted, onlyWholeTackles = false, false
 local heavyCatchCount = nil -- FISHCOMP_HEAVY_FISH_CAUGHT as last read
 local lineTackle = nil -- the tackle on the line as last seen, as "bait,hook,distance"
 
@@ -73,10 +74,6 @@ local function readCatch()
     Competition.onCatch(catch)
 end
 
-local function addHint(species, word, fromOtherPlayer)
-    if Solver.addHint(species, word, fromOtherPlayer) then Competition.onKnowledgeChanged() end
-end
-
 -- A dialogue box is filled the frame after its variable is sent, so the line is read during the next frames.
 local FISHERMAN_LINES = { GameIds.npcLineText, GameIds.fullScreenNpcLineText }
 local dialogueFramesLeft = 0
@@ -89,7 +86,7 @@ local readFishermanLine = ErrorReport.guard("reading the fisherman", function()
         if line ~= nil then species, word, habitat = Hints.fromFishermanLine(line.content) end
         if species ~= nil then
             Event.Draw.Unsubscribe(DIALOGUE_FRAMES)
-            local learned = Solver.addHint(species, word, false)
+            local learned = Solver.addHint(species, word)
             if habitat ~= nil then
                 learned = Solver.addRatings({ { species = species, habitat = habitat } }) or learned
             end
@@ -151,8 +148,9 @@ end
 
 local onChatMessage = ErrorReport.guard("reading chat", function(event)
     if event.senderNameUnfiltered == "" or isPrivate(event.chatType) then return end
-    local species, word = Hints.fromChat(event.chatMessage)
-    if species ~= nil then addHint(species, word, true) end
+    local words, whole, species, habitat = Hints.fromChat(event.chatMessage)
+    if words == nil or (onlyWholeTackles and not whole) then return end
+    if Solver.addOthersHints(species, habitat, words) then Competition.onKnowledgeChanged() end
 end)
 
 local function listenToChat()
@@ -165,9 +163,9 @@ end
 
 local onPermissionChanged = ErrorReport.guard("a permission change", listenToChat)
 
--- Turns reading chat for other players' hints on or off.
-function Competition.readChat(wanted)
-    chatWanted = wanted
+-- Turns reading chat for other players' hints on or off, or on for whole tackles only.
+function Competition.readChat(wanted, wholeTackles)
+    chatWanted, onlyWholeTackles = wanted, wholeTackles
     listenToChat()
 end
 

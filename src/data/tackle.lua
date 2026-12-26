@@ -47,6 +47,8 @@ Tackle.HINTS = {
     large = { part = "hook", values = { 3 } },
     double = { part = "hook", values = { 6 } },
     metal = { part = "hook", values = { 4, 5 } },
+    bone = { part = "hook", values = { 4 } },
+    wooden = { part = "hook", values = { 5 } },
     close = { part = "distance", values = { 1, 2 } },
     middle = { part = "distance", values = { 3, 4 } },
     far = { part = "distance", values = { 5, 6 } },
@@ -56,6 +58,11 @@ Tackle.HINTS = {
     fluttering = { part = "bait", values = { 7, 8 } },
 }
 for bait, word in ipairs(Tackle.BAIT_WORDS) do Tackle.HINTS[word] = { part = "bait", values = { bait } } end
+for distance = 1, Tackle.DISTANCE_COUNT do
+    Tackle.HINTS[tostring(distance)] = { part = "distance", values = { distance } }
+end
+-- What bone and wood mean in a found tackle. In a hint both mean metal, as the fisherman doesn't tell them apart.
+Tackle.EXACT_HOOKS = { bone = "bone", wood = "wooden" }
 
 -- The fisherman's bait hint names a kind of creature and a colour, which together pick one bait.
 Tackle.BAIT_BY_KIND = {
@@ -71,7 +78,7 @@ local TYPED_WORDS = {
     worm = { "worm" }, maggot = { "mag", "magg" }, cricket = { "crick", "cri", "crk" }, locust = { "loc" },
     crayfish = { "cray" }, shrimp = { "shrimp", "shr" },
     -- A moth with unspecified colour is the grey one.
-    greenmoth = { "gmoth", "grmoth" }, greymoth = { "moth", "graymoth" },
+    greenmoth = { "gmoth", "grmoth", "greenm" }, greymoth = { "moth", "graymoth", "greym", "graym" },
     wriggling = { "wrig" }, leaping = { "leap" }, shellfish = { "shell" }, fluttering = { "flutter" },
 }
 Tackle.HINT_WORDS, Tackle.SHORT_WORDS = {}, {}

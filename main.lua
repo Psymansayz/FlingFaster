@@ -13,8 +13,8 @@ local GAME_STATE = "fishflingers_game_state"
 local LOCATION_TICK = "fishflingers_location_tick"
 local LOBBY_TICK = "fishflingers_lobby_tick"
 local GAME_TICK = "fishflingers_game_tick"
--- Chat goes on being read this many ticks (about 3 seconds) into a game, for hints typed just before it started, and
--- then stops: during a game players type other things that could read as hints.
+-- Chat goes on being read for any hint this many ticks (about 3 seconds) into a game, for hints typed just before it
+-- started, and then only for whole tackles: during a game players type other things that could read as hints.
 local CHAT_TICKS_INTO_GAME = 5
 -- Reeling in a big fish of the player's own plays an animation of 4 ticks, which a cast made meanwhile is lost to. The
 -- tick of the catch counts as one more, as it comes after the catch.
@@ -72,7 +72,7 @@ end
 -- Tells the player what to type to share their hint with others.
 local function ownHintText()
     for _, hint in ipairs(Solver.hints()) do
-        if not hint.fromOtherPlayer then return Hints.shareText(hint.species, hint.word) end
+        if not hint.fromOtherPlayer then return Hints.shareText(hint.species, hint.text) end
     end
     return nil
 end
@@ -213,7 +213,7 @@ end
 -- player casts. On a logout the player and the interfaces may be gone before the client's state changes.
 local function onGameTick()
     ticksInGame = ticksInGame + 1
-    if ticksInGame == CHAT_TICKS_INTO_GAME then Competition.readChat(false) end
+    if ticksInGame == CHAT_TICKS_INTO_GAME then Competition.readChat(true, true) end
     if not Location.isKnown() then return end
     Scoreboard.update()
     if Settings.get("bigFishTiles") then BigFishTiles.update() end
