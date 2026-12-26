@@ -49,7 +49,7 @@ end
 -- This game's score, 0 after the game. No variable holds the assists (FISHCOMP_TOTAL_ASSISTS stays 0), so they are read
 -- from the game's text.
 GameIds.totalFish = var.VarPlayer.FISHCOMP_TOTAL_FISH
-GameIds.totalWeight = var.VarPlayer.FISHCOMP_TOTAL_WEIGHT -- in kg
+GameIds.totalWeight = var.VarPlayer.FISHCOMP_TOTAL_WEIGHT
 GameIds.totalBigFish = var.VarPlayer.FISHCOMP_TOTAL_BIG_FISH
 GameIds.totalAssistsText = id.Component.FISHCOMP_OVERLAY__TOTAL_ASSISTS_TXT
 
@@ -63,7 +63,6 @@ GameIds.depletionLevelText = id.Component.FISHCOMP_OVERLAY__DEPLETION_LEVEL_TEXT
 
 -- The status overlay's countdown: to the next game in the waiting area, and to a game's end during it.
 -- "00" while more than 5 minutes from the next game. No variable holds it.
--- While it shows in the waiting area, a game is coming, so the plugin opens its table and asks for Ratings (main.lua).
 GameIds.countdownMinutes = id.Component.FISHCOMP_OVERLAY__COUNTDOWN_MM_TEXT
 GameIds.countdownSeconds = id.Component.FISHCOMP_OVERLAY__COUNTDOWN_SS_TEXT
 

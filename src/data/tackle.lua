@@ -26,13 +26,13 @@ Tackle.WEIGHTS = { 1, 2, 3 }
 -- How the Ratings interface names a found tackle's bait, in the same order.
 Tackle.RATINGS_BAIT_BY_NAME = indexByName({ "Worm", "Maggot", "Cricket", "Locust", "Cray", "Shrimp", "Green moth",
     "Grey moth" })
--- The weight classes, lightest first. In each game there is one fish of each. The Ratings interface calls two of them
--- average, though one is slightly heavier. An average fish read from there counts as that one.
+-- The weight classes, lightest first. In each game there is one fish of each.
+-- An average fish read from ratings mid-game with no catch data is treated as the heavier of the two averages.
 Tackle.WEIGHT_CLASSES = { "Lightest", "Light", "Average", "Average", "Heavy", "Heaviest" }
 Tackle.WEIGHT_CLASS_BY_NAME = indexByName(Tackle.WEIGHT_CLASSES)
 Tackle.AVERAGE_CLASS, Tackle.HEAVIEST_CLASS = 4, 6
 -- A fish's perfect catches all weigh the same last digit, which tells its class. 9 is the heaviest's too, but the game
--- counts those catches.
+-- counts those catches in FISHCOMP_HEAVY_FISH_CAUGHT.
 Tackle.WEIGHT_CLASS_BY_LAST_DIGIT = { [9] = 1, [3] = 2, [2] = 3, [7] = 3, [1] = 4, [0] = 5, [5] = 5 }
 
 -- An almost correct choice scores half of a correct one. These are the pairs that count as almost correct.
