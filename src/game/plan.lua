@@ -13,8 +13,7 @@ local Solver = require("src/game/solver")
 local Plan = {}
 
 local HABITAT = Tackle.HABITAT
-Plan.ORDER = { HABITAT.DOCKS, HABITAT.LAKE, HABITAT.RIVER, HABITAT.BEACH }
-local ORDER = Plan.ORDER
+local ORDER = { HABITAT.DOCKS, HABITAT.LAKE, HABITAT.RIVER, HABITAT.BEACH }
 
 -- Intelligent routing leaves a habitat in time to find the other fish by this game tick, of the game's 1,000, even if
 -- the search goes slowly.
@@ -136,15 +135,20 @@ local function shouldLeaveForHeavier(current, gameTick)
 end
 
 -- Returns the best habitat to fish at next, or nil once all tackles are found without intelligent routing. gameTick
--- counts from the game's start.
+-- counts from the game's start. currentHabitat is nil until the player first fishes at one or walks into one. If the
+-- plugin loads during a game before that, it only leads to a habitat that is known to have a fish left to find.
 function Plan.chooseHabitat(currentHabitat, depletionLevels, intelligent, gameTick)
+    if currentHabitat == nil and GameIds.totalFish.value > 0
+        and (Plan.anyHabitatUnknown() or allTacklesFound()) then
+        return nil
+    end
     local current = currentHabitat or HABITAT.DOCKS
     if hasUnfoundFish(current) then return current end
     if allTacklesFound() then
         if not intelligent then return nil end
     else
-        if intelligent and tierOf(current, depletionLevels) == 0 and hasTimeToStay(current, gameTick)
-            and not shouldLeaveForHeavier(current, gameTick) then
+        if intelligent and currentHabitat ~= nil and tierOf(current, depletionLevels) == 0
+            and hasTimeToStay(current, gameTick) and not shouldLeaveForHeavier(current, gameTick) then
             return current
         end
         for _, habitat in ipairs(ORDER) do

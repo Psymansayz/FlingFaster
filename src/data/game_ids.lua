@@ -11,7 +11,7 @@ GameIds.resultBait = var.VarClient.FISHCOMP_RESULT_BAIT
 GameIds.resultHook = var.VarClient.FISHCOMP_RESULT_HOOK
 GameIds.resultDistance = var.VarClient.FISHCOMP_RESULT_DISTANCE
 GameIds.resultWeight = var.VarClient.FISHCOMP_RESULT_WEIGHT
-GameIds.resultBigFish = var.VarClient.FISHCOMP_RESULT_BIG_FISH -- not 0 when the catch is a big fish
+GameIds.resultBigFish = var.VarClient.FISHCOMP_RESULT_BIG_FISH -- 1: the player's own big fish, 2: an assist, else 0
 GameIds.resultRating = var.VarClient.FISHCOMP_RESULT_RATING
 
 -- The control panel's current selection.
@@ -61,9 +61,9 @@ GameIds.totalFishText = id.Component.FISHCOMP_OVERLAY__TOTAL_FISH_TXT
 -- The depletion level of the habitat the player is fishing at, as text, on the status overlay. No variable holds it.
 GameIds.depletionLevelText = id.Component.FISHCOMP_OVERLAY__DEPLETION_LEVEL_TEXT
 
--- The status overlay's countdown to the next game in the waiting area.
+-- The status overlay's countdown: to the next game in the waiting area, and to a game's end during it.
 -- "00" while more than 5 minutes from the next game. No variable holds it.
--- While it shows, a game is coming, so the plugin opens its table and asks for Ratings (main.lua).
+-- While it shows in the waiting area, a game is coming, so the plugin opens its table and asks for Ratings (main.lua).
 GameIds.countdownMinutes = id.Component.FISHCOMP_OVERLAY__COUNTDOWN_MM_TEXT
 GameIds.countdownSeconds = id.Component.FISHCOMP_OVERLAY__COUNTDOWN_SS_TEXT
 

@@ -1,5 +1,5 @@
--- The settings and the table's position, saved in PersistentDB as they change, and the plugin's settings page that
--- changes the settings.
+-- The settings and the table's position and size, saved in PersistentDB, and the plugin's settings page that changes the
+-- settings.
 
 local ErrorReport = require("src/error_report")
 
@@ -26,6 +26,7 @@ local OPTIONS = {
 }
 
 local PANEL_X_KEY, PANEL_Y_KEY = "panelX", "panelY"
+local PANEL_WIDTH_KEY, PANEL_HEIGHT_KEY = "panelWidth", "panelHeight"
 local CHECKBOX_LABEL_X = 22
 local CHECKBOX_FONT = config.Font.MUSEO_SANS_15PT_REGULAR
 local TOOLTIP_GAP = 8 -- between the end of the longest label and the tooltips
@@ -41,6 +42,9 @@ for _, option in ipairs(OPTIONS) do
 end
 local panelX = PersistentDB:GetInt(PANEL_X_KEY) or DEFAULT_PANEL_X
 local panelY = PersistentDB:GetInt(PANEL_Y_KEY) or DEFAULT_PANEL_Y
+-- nil until the player resizes the table
+local panelWidth, panelHeight = PersistentDB:GetInt(PANEL_WIDTH_KEY), PersistentDB:GetInt(PANEL_HEIGHT_KEY)
+local panelResized = false -- since its size was last saved
 
 function Settings.get(key)
     return values[key]
@@ -60,6 +64,24 @@ function Settings.setPanelPosition(x, y)
     panelX, panelY = math.floor(x), math.floor(y)
     PersistentDB:SetInt(PANEL_X_KEY, panelX)
     PersistentDB:SetInt(PANEL_Y_KEY, panelY)
+end
+
+function Settings.panelSize()
+    return panelWidth, panelHeight
+end
+
+-- Resizing the table can move it too. This is called at each step of a drag, so the table is saved once it closes.
+function Settings.setPanelSize(x, y, width, height)
+    panelX, panelY, panelWidth, panelHeight = math.floor(x), math.floor(y), math.floor(width), math.floor(height)
+    panelResized = true
+end
+
+function Settings.savePanelSize()
+    if not panelResized then return end
+    panelResized = false
+    Settings.setPanelPosition(panelX, panelY)
+    PersistentDB:SetInt(PANEL_WIDTH_KEY, panelWidth)
+    PersistentDB:SetInt(PANEL_HEIGHT_KEY, panelHeight)
 end
 
 local function closePage()

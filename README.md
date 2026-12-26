@@ -29,8 +29,9 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - Click a row to go for that fish. Its row is outlined, the highlights show its tackle (the next one to try while it
   isn't found), and you are sent to its habitat unless you are there already. This lasts until you click the row again,
   the game ends or you hide the table. Clicking another row switches to that fish.
-- While the game's interfaces are unlocked, hold Alt and drag the table to move it. It stays where you leave it. The
-  Hide the table setting hides it, and the highlights still guide you.
+- While the game's interfaces are unlocked, hold Alt and drag the table to move it, or drag its edges or corners to
+  resize it. The text takes the largest size that fits, so the whole table always shows. It keeps its place and size.
+- The Hide the table setting hides it, and the highlights still guide you.
 
 ## The score
 
@@ -43,8 +44,8 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - While you are away from the habitat to fish next, "GO TO LAKE" (or the river, beach or docks) shows under the control
   panel, over the minigames button.
 - With Navigation on, the habitat's outline is drawn on the ground, with a route from you to its nearest barrel.
-  Both hide while you stand in the habitat. Turned on during a game, the route takes a few seconds to appear. With
-  Navigation off, the habitat to fish next is only named, and the tackle shown is for the habitat you are at.
+  Both hide while you stand in the habitat. With Navigation off, the habitat to fish next is only named, and the tackle
+  shown is for the habitat you are at.
 - While tackles are still unknown, you stay at a habitat until its fish are found, then move on through the docks, lake,
   river and beach.
 - With Intelligent routing on, you also stay after that until the habitat depletes a level, which saves the walk back.
@@ -83,10 +84,12 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - Big fish tiles: the tile of each big fish another player has hooked within 32 tiles of you is filled in see-through
   green, so you can find it and help. The tiles stop showing at 6 assists, the most that count in a game, and hide
   while you have a big fish of your own hooked.
+- After a big fish or an assist, Cast is outlined again if the habitat you are in is still the one to fish. After a
+  big fish of your own it waits until the fish is reeled in, as casting sooner is interrupted.
 
 ## Getting started
 
-1. Install Fling Faster and PrettyUI 1.4.x or greater, which it needs.
+1. Install Fling Faster and PrettyUI, which it needs.
 2. Allow chat access when asked if you want other players' hints read from chat. Everything else works without it.
 3. Go to Fish Flingers. The table opens in the waiting area when the countdown to the next game starts, and the
    highlights start with the game.
@@ -112,7 +115,7 @@ fish could still want, and shows you what to try next, so you spend the game cat
   area the minigame window's line saying no minigame is active, under the hint. They show again once the message goes.
 - During a game it hides the game's own score rows under its own, and shows them again after it.
 - It changes none of your game settings, and no data is sent anywhere. Only the plugin's settings and
-  the table's position are saved between sessions, as soon as you change them.
+  the table's position and size are saved between sessions.
 - If something goes wrong it prints one line in the console starting "[Fling Faster] Error in". Please report it with
   that line, for example in a comment on the plugin's page.
 
