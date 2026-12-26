@@ -13,19 +13,20 @@
 --    - every other fish in the same habitat keeps only the tackles that would have scored no higher, because otherwise
 --      it would have been caught instead.
 -- 2. The fisherman's hints are certain, so they narrow the set directly. "Far", for example, leaves distances 5-6.
--- Those two methods give the possible set: the certain knowledge.
+-- 3. As no two fish share a choice, one that must be a certain fish's is taken from the others.
+-- Those methods give the possible set: the certain knowledge.
 
 -- Other players' hints can also be read from chat, but due to hints coming from players they cannot be blindly trusted.
--- Instead, we start from the possible set and apply the hints from chat and check for any contradicting hints.
--- Hints that are found to be faulty or contradictory are rejected.
--- The resulting set using all believed hints and the one-use rule is the candidates set.
+-- Instead, we start from the possible set and apply the hints from chat, the latest first, leaving out the ones that
+-- contradict what is certain or a later hint. The resulting set is the candidates set.
 
 -- Choosing the next tackle to try. From a fish's candidates, the solver tries up to 16 evenly spaced options and picks
 -- the one expected to leave the fewest candidates after trying it. It only tries tackles that could be the answer.
 
 -- Each tackle is a packed number: bait << 8 | hook << 4 | distance, so in hex 0x734 is bait 7, hook 3, distance 4.
--- A fish's candidates are one integer per bait, with bit (hook - 1) * 6 + (distance - 1) set for each hook and
--- distance pair still possible for that bait.
+-- A set of tackles is one integer per bait, with bit (hook - 1) * 6 + (distance - 1) set for each hook and distance
+-- pair still possible for that bait. Choices of one part are given as bits too: bit 0 is the first bait, hook or
+-- distance.
 
 local Tackle = require("src/data/tackle")
 
@@ -35,8 +36,7 @@ local SPECIES_COUNT = #Tackle.SPECIES
 local BAIT_COUNT = #Tackle.BAITS
 local HOOK_COUNT = #Tackle.HOOKS
 local DISTANCE_COUNT = Tackle.DISTANCE_COUNT
-local PAIR_COUNT = HOOK_COUNT * DISTANCE_COUNT
-local ALL_PAIRS = (1 << PAIR_COUNT) - 1
+local ALL_PAIRS = (1 << HOOK_COUNT * DISTANCE_COUNT) - 1
 local MOST_PAIR_SCORE = 4 -- a hook and a distance score 2 each at most
 Solver.PERFECT = 6
 
@@ -123,51 +123,63 @@ local function fullSet()
     return set
 end
 
+-- The baits, the hooks or the distances the set's tackles use, as bits. They are kept in the set by part, and worked
+-- out again when they are first asked for after a change, which takes set.bait out.
+local function choicesIn(set, part)
+    if set.bait == nil then
+        local baits, union, hooks, distances = 0, 0, 0, 0
+        for bait = 1, BAIT_COUNT do
+            if set[bait] ~= 0 then baits, union = baits | (1 << (bait - 1)), union | set[bait] end
+        end
+        for hook = 1, HOOK_COUNT do
+            if union & HOOK_BITS[hook] ~= 0 then hooks = hooks | (1 << (hook - 1)) end
+        end
+        for distance = 1, DISTANCE_COUNT do
+            if union & DISTANCE_BITS[distance] ~= 0 then distances = distances | (1 << (distance - 1)) end
+        end
+        set.bait, set.hook, set.distance = baits, hooks, distances
+    end
+    return set[part]
+end
+
 -- Keeps the tackles rating the same as the catch's rating, or with atMost the same or lower.
 local function keepRated(set, tried, rating, atMost)
     local triedBait, triedHook, triedDistance = Solver.parts(tried)
     local masks = pairMasksOf(triedHook, triedDistance)
+    set.bait = nil
     for bait = 1, BAIT_COUNT do
         local pairTotal = rating - baitScores[triedBait][bait]
-        if pairTotal < 0 or (pairTotal > MOST_PAIR_SCORE and not atMost) then
-            set[bait] = 0
-        elseif atMost then
-            if pairTotal < MOST_PAIR_SCORE then set[bait] = set[bait] & masks.atMost[pairTotal] end
-        else
-            set[bait] = set[bait] & masks.exact[pairTotal]
+        local mask = atMost and masks.atMost[math.min(pairTotal, MOST_PAIR_SCORE)] or masks.exact[pairTotal]
+        set[bait] = set[bait] & (mask or 0) -- none for a total no pair scores
+    end
+end
+
+-- Keeps the tackles with one of the choices, given as bits, for the part.
+local function keepChoices(set, part, choices)
+    set.bait = nil
+    if part == "bait" then
+        for bait = 1, BAIT_COUNT do
+            if choices & (1 << (bait - 1)) == 0 then set[bait] = 0 end
         end
+        return
     end
-end
-
--- Each hint word as a mask for each bait's integer.
-local hintMasks = {}
-for word, hint in pairs(Tackle.HINTS) do
-    local masks = {}
-    if hint.part == "bait" then
-        for bait = 1, BAIT_COUNT do masks[bait] = 0 end
-        for _, bait in ipairs(hint.values) do masks[bait] = ALL_PAIRS end
-    else
-        local partBits, pairBits = hint.part == "hook" and HOOK_BITS or DISTANCE_BITS, 0
-        for _, value in ipairs(hint.values) do pairBits = pairBits | partBits[value] end
-        for bait = 1, BAIT_COUNT do masks[bait] = pairBits end
+    local partBits, pairBits = part == "hook" and HOOK_BITS or DISTANCE_BITS, 0
+    for choice = 1, #partBits do
+        if choices & (1 << (choice - 1)) ~= 0 then pairBits = pairBits | partBits[choice] end
     end
-    hintMasks[word] = masks
-end
-
-local function keepHint(set, word)
-    local masks = hintMasks[word]
-    for bait = 1, BAIT_COUNT do set[bait] = set[bait] & masks[bait] end
+    for bait = 1, BAIT_COUNT do set[bait] = set[bait] & pairBits end
 end
 
 local habitatOf = {}
 local catches = {} -- each unique { species, habitat, tackle, rating }
-local hints = {} -- each { species, word, fromOtherPlayer, rejected }
+local hints = {} -- each { species, word, part, choices, fromOtherPlayer }, the latest last
 local solvedTackle = {}
-local bestWeight = {} -- the heaviest perfect catch of each fish
 local weightClass = {} -- each fish's position in Tackle.WEIGHT_CLASSES
+local classLeft = nil -- the class of the fish that aren't in weightClass, once only one is left for them
 -- Possible and candidates are separate because we cannot blindly trust player hints in chat.
-local possible = {} -- the tackles the catches and the player's own hints allow
-local candidates = {} -- what is left after other players' hints and the rule that each choice is used by one fish
+local possible = {} -- the tackles the catches, the player's own hints and the one-use rule allow
+local candidates = {} -- what is left after other players' hints
+local nextTackles = {} -- each fish's next tackle to try, kept until the candidates change
 
 -- The game catches the fish its tackle is closest to, so another fish at the same habitat rates no higher.
 local function learnFrom(set, species, catch)
@@ -176,45 +188,14 @@ local function learnFrom(set, species, catch)
     end
 end
 
--- Works out a fish's possible tackles again when its habitat is learned or a hint becomes the player's own.
+-- Works out a fish's possible tackles again when its habitat is learned.
 local function rebuildPossible(species)
     local set = fullSet()
     for _, catch in pairs(catches) do learnFrom(set, species, catch) end
     for _, hint in ipairs(hints) do
-        if hint.species == species and not hint.fromOtherPlayer then keepHint(set, hint.word) end
+        if hint.species == species and not hint.fromOtherPlayer then keepChoices(set, hint.part, hint.choices) end
     end
     possible[species] = set
-end
-
--- The baits, hooks and distances a fish's set still holds.
-local function valuesLeft(set)
-    local baits, union = 0, 0
-    for bait = 1, BAIT_COUNT do
-        if set[bait] ~= 0 then baits, union = baits | (1 << (bait - 1)), union | set[bait] end
-    end
-    local hooks, distances = 0, 0
-    for hook = 1, HOOK_COUNT do
-        if union & HOOK_BITS[hook] ~= 0 then hooks = hooks | (1 << (hook - 1)) end
-    end
-    for distance = 1, DISTANCE_COUNT do
-        if union & DISTANCE_BITS[distance] ~= 0 then distances = distances | (1 << (distance - 1)) end
-    end
-    return baits, hooks, distances
-end
-
--- Takes one part's values out of the set.
-local function removeValues(set, part, values)
-    if part == "bait" then
-        for bait = 1, BAIT_COUNT do
-            if values & (1 << (bait - 1)) ~= 0 then set[bait] = 0 end
-        end
-        return
-    end
-    local partBits, pairBits = part == "hook" and HOOK_BITS or DISTANCE_BITS, 0
-    for value = 1, #partBits do
-        if values & (1 << (value - 1)) ~= 0 then pairBits = pairBits | partBits[value] end
-    end
-    for bait = 1, BAIT_COUNT do set[bait] = set[bait] & ~pairBits end
 end
 
 local PARTS = { "bait", "hook", "distance" }
@@ -228,146 +209,79 @@ for group = 1, GROUP_COUNT do
 end
 
 -- A cache of the popcount of each number from 0 to 255 so it isn't recomputed each loop.
-local VALUE_COUNT = {}
-for values = 0, (1 << BAIT_COUNT) - 1 do VALUE_COUNT[values] = popcount(values) end
+local CHOICE_COUNT = {}
+for choices = 0, (1 << BAIT_COUNT) - 1 do CHOICE_COUNT[choices] = popcount(choices) end
 
--- Each bait, hook and distance is used by one fish at most. So when a group of fish has only as many values of a part
--- left between them as there are species of fish in that group, those tackle values are theirs,
--- and they are removed from every other fish's candidates. This repeats until nothing changes.
-local groupValues = { [0] = 0 } -- groupValues[group] = all values for a part that any species in a group has left.
-for group = 1, GROUP_COUNT do groupValues[group] = 0 end
--- valuesByPart[part][species] = the part's values still possible for that species as a mask
-local valuesByPart = { bait = {}, hook = {}, distance = {} }
+-- Each bait, hook and distance is used by one fish at most. So when a group of fish has only as many choices of a part
+-- left between them as there are species of fish in that group, those choices are theirs,
+-- and they are removed from every other fish's sets. This repeats until nothing changes.
+-- Returns false when a group has fewer, so the fish can't all take different tackles.
+local groupChoices = { [0] = 0 } -- groupChoices[group] = all choices for a part that any species in a group has left.
+local settled = {} -- the fish's choices for a part, packed in one integer, that were seen to change nothing
 local function applyOneUseRule(sets)
     local changed = true
     while changed do
         changed = false
-        for species, set in ipairs(sets) do
-            valuesByPart.bait[species], valuesByPart.hook[species], valuesByPart.distance[species] = valuesLeft(set)
-        end
         for _, part in ipairs(PARTS) do
-            local values = valuesByPart[part]
-            for group = 1, GROUP_COUNT do
-                local held = groupValues[GROUP_REST[group]] | values[GROUP_FIRST[group]]
-                groupValues[group] = held
-                local valueCount, fishCount = VALUE_COUNT[held], GROUP_SIZE[group]
-                if valueCount < fishCount then return false end
-                if valueCount == fishCount then
+            local choices, packed = {}, 0
+            for species = 1, SPECIES_COUNT do
+                choices[species] = choicesIn(sets[species], part)
+                packed = packed << BAIT_COUNT | choices[species]
+            end
+            local settles = not settled[packed]
+            for group = 1, settles and GROUP_COUNT or 0 do
+                local held = groupChoices[GROUP_REST[group]] | choices[GROUP_FIRST[group]]
+                groupChoices[group] = held
+                local choiceCount, fishCount = CHOICE_COUNT[held], GROUP_SIZE[group]
+                if choiceCount < fishCount then return false end
+                if choiceCount == fishCount then
                     for other = 1, SPECIES_COUNT do
-                        if group & (1 << (other - 1)) == 0 and values[other] & held ~= 0 then
-                            removeValues(sets[other], part, held)
-                            values[other] = values[other] & ~held
-                            changed = true
+                        if group & (1 << (other - 1)) == 0 and choices[other] & held ~= 0 then
+                            keepChoices(sets[other], part, ~held)
+                            choices[other] = choices[other] & ~held
+                            changed, settles = true, false
                         end
                     end
                 end
             end
+            if settles then settled[packed] = true end
         end
     end
     return true
 end
 
--- Every fish's set with the other players' hints believed, and whether the fish can still all take different tackles.
-local function candidatesWith(believed)
-    local sets = {}
-    for species = 1, SPECIES_COUNT do sets[species] = { table.unpack(possible[species]) } end
-    for hint in pairs(believed) do keepHint(sets[hint.species], hint.word) end
-    return sets, applyOneUseRule(sets)
+-- The fish's sets narrowed by some hints and the one-use rule, or nil when the fish can't all take different tackles
+-- then.
+local function narrowed(sets, narrowing)
+    local copies = {}
+    for species, set in ipairs(sets) do
+        copies[species] = { bait = set.bait, hook = set.hook, distance = set.distance, table.unpack(set) }
+    end
+    for _, hint in ipairs(narrowing) do keepChoices(copies[hint.species], hint.part, hint.choices) end
+    return applyOneUseRule(copies) and copies or nil
 end
 
-local function fits(believed)
-    local _, settled = candidatesWith(believed)
-    return settled
-end
-
--- The believed hints that contradict each other.
-local function contradictingHints(believed)
-    local contradicting = {}
-    for hint in pairs(believed) do contradicting[hint] = true end
-    for index = #hints, 1, -1 do
-        local hint = hints[index]
-        if contradicting[hint] then
-            contradicting[hint] = nil
-            if fits(contradicting) then contradicting[hint] = true end
-        end
-    end
-    return contradicting
-end
-
--- Rejects the believed hints that contradict a rejected one, as they can't both be right.
--- Returns whether any hint was rejected.
-local function rejectAgainstRejected(believed)
-    local queue = {}
-    for _, hint in ipairs(hints) do
-        if hint.rejected then
-            hint.fitsAlone = fits({ [hint] = true })
-            if hint.fitsAlone then queue[#queue + 1] = hint end
-        end
-    end
-    local head, anyRejected = 1, false
-    while queue[head] ~= nil do
-        local rejected = queue[head]
-        head = head + 1
-        believed[rejected] = true
-        while not fits(believed) do
-            for hint in pairs(contradictingHints(believed)) do
-                if hint ~= rejected then
-                    hint.rejected, hint.fitsAlone, believed[hint], anyRejected = true, true, nil, true
-                    queue[#queue + 1] = hint
-                end
-            end
-        end
-        believed[rejected] = nil
-    end
-    return anyRejected
-end
-
--- Other players' hints are believed until they contradict what is known.
--- Hints are checked again for contradiction when one is rejected. Returns the candidates.
-local function judgeAfresh()
-    local believed = {}
-    for _, hint in ipairs(hints) do
-        hint.rejected = false
-        if hint.fromOtherPlayer then believed[hint] = true end
-    end
-    local sets, consistent = candidatesWith(believed)
-    while not consistent do
-        local contradicting = contradictingHints(believed)
-        if next(contradicting) == nil then break end
-        for hint in pairs(contradicting) do hint.rejected, believed[hint] = true, nil end
-        sets, consistent = candidatesWith(believed)
-    end
-    if rejectAgainstRejected(believed) then sets = candidatesWith(believed) end
-    return sets
-end
-
--- Refresh's quick path: keeps the verdicts the last full judgement left on other players' hints and
--- returns the candidates with them, or nil when new knowledge has made them stale and refresh must judgeAfresh.
-local function keptJudgement()
-    local believed = {}
-    for _, hint in ipairs(hints) do
-        if hint.fromOtherPlayer and not hint.rejected then believed[hint] = true end
-    end
-    local sets, consistent = candidatesWith(believed)
-    if not consistent then return nil end
-    for _, hint in ipairs(hints) do
-        if hint.fromOtherPlayer and hint.rejected and hint.fitsAlone then
-            believed[hint] = true
-            local fitsWithBelieved = fits(believed)
-            believed[hint] = nil
-            if not fitsWithBelieved then return nil end
-        end
-    end
-    return sets
-end
-
+-- Works out what is certain and the candidates. Other players' hints are normally all true, so they are applied
+-- together. If they contradict each other or what is certain, they are taken one by one from the latest to the
+-- earliest, as a later one may be a correction, and each is believed if it fits with what is certain and the later
+-- hints. All are judged again each time, so a hint comes back once a catch disproves the one it contradicts.
 local function refresh()
-    candidates = keptJudgement() or judgeAfresh()
+    nextTackles = {}
+    applyOneUseRule(possible)
+    local others = {} -- the latest first
+    for index = #hints, 1, -1 do
+        if hints[index].fromOtherPlayer then others[#others + 1] = hints[index] end
+    end
+    candidates = #others == 0 and possible or narrowed(possible, others)
+    if candidates ~= nil then return end
+    candidates = possible
+    for _, hint in ipairs(others) do candidates = narrowed(candidates, { hint }) or candidates end
 end
 
 function Solver.reset()
     pairMasks = {}
-    habitatOf, catches, hints, solvedTackle, bestWeight, weightClass = {}, {}, {}, {}, {}, {}
+    habitatOf, catches, hints, solvedTackle, weightClass, classLeft = {}, {}, {}, {}, {}, nil
+    settled = {}
     for species = 1, SPECIES_COUNT do possible[species] = fullSet() end
     refresh()
 end
@@ -379,12 +293,9 @@ local function setHabitat(species, habitat)
     return true
 end
 
--- Returns whether the catch teaches anything new. weight is nil for a tackle read from the Ratings interface.
-local function takeCatch(species, habitat, tackle, rating, weight)
-    if rating == Solver.PERFECT then
-        solvedTackle[species] = tackle
-        if weight ~= nil then bestWeight[species] = math.max(bestWeight[species] or 0, weight) end
-    end
+-- Returns whether the catch teaches anything new about the tackles.
+local function takeCatch(species, habitat, tackle, rating)
+    if rating == Solver.PERFECT then solvedTackle[species] = tackle end
     -- Repeating the same catch teaches nothing new.
     local catchKey = table.concat({ species, habitat, tackle, rating }, ",")
     if catches[catchKey] ~= nil then return false end
@@ -395,8 +306,24 @@ local function takeCatch(species, habitat, tackle, rating, weight)
     return true
 end
 
+-- There is one fish of each class, so the last ones follow from the others.
+function Solver.setWeightClass(species, class)
+    if weightClass[species] == class then return end
+    weightClass[species] = class
+    local taken, left = {}, {}
+    for _, known in pairs(weightClass) do taken[known] = true end
+    for other = 1, #Tackle.WEIGHT_CLASSES do
+        if not taken[other] then left[#left + 1] = other end
+    end
+    local sameName = Tackle.WEIGHT_CLASSES[left[1]] == Tackle.WEIGHT_CLASSES[left[#left]]
+    classLeft = sameName and left[1] or nil
+end
+
+-- weight is nil for a big fish.
 function Solver.addCatch(species, habitat, tackle, rating, weight)
-    if takeCatch(species, habitat, tackle, rating, weight) then refresh() end
+    local class = rating == Solver.PERFECT and weight ~= nil and Tackle.WEIGHT_CLASS_BY_LAST_DIGIT[weight % 10]
+    if class and weightClass[species] ~= Tackle.HEAVIEST_CLASS then Solver.setWeightClass(species, class) end
+    if takeCatch(species, habitat, tackle, rating) then refresh() end
 end
 
 -- Takes what the Ratings interface shows: each row's species and habitat,
@@ -409,26 +336,31 @@ function Solver.addRatings(rows)
         if row.tackle ~= nil and solvedTackle[row.species] ~= row.tackle then
             learned = takeCatch(row.species, row.habitat, row.tackle, Solver.PERFECT) or learned
         end
-        if row.weightClass ~= nil then changed = Solver.setWeightClass(row.species, row.weightClass) or changed end
+        local name = Tackle.WEIGHT_CLASSES[row.weightClass]
+        if name ~= nil and name ~= Tackle.WEIGHT_CLASSES[weightClass[row.species]] then
+            Solver.setWeightClass(row.species, row.weightClass)
+            changed = true
+        end
     end
     if learned then refresh() end
     return learned or changed
 end
 
--- Returns false when the hint was already known.
--- A hint from another player that the player then gets themselves becomes their own.
+-- Returns false when the player already had the hint themselves. Another player's hint heard again counts as the
+-- latest, and one the player then gets themselves becomes their own.
 function Solver.addHint(species, word, fromOtherPlayer)
-    for _, hint in ipairs(hints) do
+    for index, hint in ipairs(hints) do
         if hint.species == species and hint.word == word then
-            if fromOtherPlayer or not hint.fromOtherPlayer then return false end
-            hint.fromOtherPlayer = false
-            rebuildPossible(species)
-            refresh()
-            return true
+            if not hint.fromOtherPlayer then return false end
+            table.remove(hints, index) -- added again below
+            break
         end
     end
-    hints[#hints + 1] = { species = species, word = word, fromOtherPlayer = fromOtherPlayer }
-    if not fromOtherPlayer then keepHint(possible[species], word) end
+    local part, choices = Tackle.HINTS[word].part, 0
+    for _, choice in ipairs(Tackle.HINTS[word].values) do choices = choices | (1 << (choice - 1)) end
+    hints[#hints + 1] = { species = species, word = word, part = part, choices = choices,
+        fromOtherPlayer = fromOtherPlayer }
+    if not fromOtherPlayer then keepChoices(possible[species], part, choices) end
     refresh()
     return true
 end
@@ -436,14 +368,7 @@ end
 function Solver.hints() return hints end
 function Solver.habitat(species) return habitatOf[species] end
 function Solver.solvedTackle(species) return solvedTackle[species] end
-function Solver.bestWeight(species) return bestWeight[species] end
-function Solver.weightClass(species) return weightClass[species] end
-
-function Solver.setWeightClass(species, class)
-    if weightClass[species] == class then return false end
-    weightClass[species] = class
-    return true
-end
+function Solver.weightClass(species) return weightClass[species] or classLeft end
 
 -- How many tackles the fish could still take.
 function Solver.count(species)
@@ -452,18 +377,10 @@ function Solver.count(species)
     return count
 end
 
-local function valueList(bits, count)
-    local list = {}
-    for value = 1, count do
-        if bits & (1 << (value - 1)) ~= 0 then list[#list + 1] = value end
-    end
-    return list
-end
-
--- The baits, the hooks and the distances the fish's remaining tackles use, each in order.
-function Solver.partValues(species)
-    local baits, hooks, distances = valuesLeft(candidates[species])
-    return valueList(baits, BAIT_COUNT), valueList(hooks, HOOK_COUNT), valueList(distances, DISTANCE_COUNT)
+-- The baits, the hooks or the distances the fish could still take, as bits, and those it could without believing other
+-- players' hints.
+function Solver.choices(species, part)
+    return choicesIn(candidates[species], part), choicesIn(possible[species], part)
 end
 
 -- Every step-th tackle of the set, in order, starting with the first.
@@ -471,13 +388,12 @@ local function evenlySpaced(set, step)
     local tackles, position = {}, 0
     for bait = 1, BAIT_COUNT do
         local pairBits = set[bait]
-        for pair = 0, PAIR_COUNT - 1 do
-            if pairBits & (1 << pair) ~= 0 then
-                if position % step == 0 then
-                    tackles[#tackles + 1] = Solver.tackle(bait, pair // DISTANCE_COUNT + 1, pair % DISTANCE_COUNT + 1)
-                end
-                position = position + 1
+        while pairBits ~= 0 do
+            if position % step == 0 then
+                local pair = popcount((pairBits & -pairBits) - 1) -- the place of the lowest bit
+                tackles[#tackles + 1] = Solver.tackle(bait, pair // DISTANCE_COUNT + 1, pair % DISTANCE_COUNT + 1)
             end
+            pairBits, position = pairBits & (pairBits - 1), position + 1
         end
     end
     return tackles
@@ -505,9 +421,10 @@ end
 -- the sum of the squared numbers left after each rating, a perfect catch leaving none.
 -- The tries are evenly spaced, and only possible answers are tried.
 function Solver.nextTackle(species)
-    if solvedTackle[species] ~= nil then return solvedTackle[species] end
+    local known = solvedTackle[species] or nextTackles[species]
+    if known ~= nil then return known end
     local set = candidates[species]
-    local step = math.max(1, math.ceil(Solver.count(species) / TRIED_SAMPLE))
+    local step = math.ceil(Solver.count(species) / TRIED_SAMPLE)
     local bestTackle, bestLeft = nil, math.huge
     for _, tried in ipairs(evenlySpaced(set, step)) do
         local counts = ratingCounts(set, tried)
@@ -515,6 +432,7 @@ function Solver.nextTackle(species)
         for rating = 0, Solver.PERFECT - 1 do left = left + counts[rating] * counts[rating] end
         if left < bestLeft then bestTackle, bestLeft = tried, left end
     end
+    nextTackles[species] = bestTackle
     return bestTackle
 end
 

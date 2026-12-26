@@ -26,12 +26,14 @@ Tackle.WEIGHTS = { 1, 2, 3 }
 -- How the Ratings interface names a found tackle's bait, in the same order.
 Tackle.RATINGS_BAIT_BY_NAME = indexByName({ "Worm", "Maggot", "Cricket", "Locust", "Cray", "Shrimp", "Green moth",
     "Grey moth" })
--- The Ratings interface's weight class of a found fish, lightest first.
-Tackle.WEIGHT_CLASSES = { "Lightest", "Light", "Average", "Heavy", "Heaviest" }
+-- The weight classes, lightest first. In each game there is one fish of each.
+-- An average fish read from ratings mid-game with no catch data is treated as the heavier of the two averages.
+Tackle.WEIGHT_CLASSES = { "Lightest", "Light", "Average", "Average", "Heavy", "Heaviest" }
 Tackle.WEIGHT_CLASS_BY_NAME = indexByName(Tackle.WEIGHT_CLASSES)
-Tackle.HEAVIEST_CLASS = #Tackle.WEIGHT_CLASSES
--- The class a found fish counts as while Ratings hasn't shown its own.
-Tackle.AVERAGE_CLASS = Tackle.WEIGHT_CLASS_BY_NAME.average
+Tackle.AVERAGE_CLASS, Tackle.HEAVIEST_CLASS = 4, 6
+-- A fish's perfect catches all weigh the same last digit, which tells its class. 9 is the heaviest's too, but the game
+-- counts those catches in FISHCOMP_HEAVY_FISH_CAUGHT.
+Tackle.WEIGHT_CLASS_BY_LAST_DIGIT = { [9] = 1, [3] = 2, [2] = 3, [7] = 3, [1] = 4, [0] = 5, [5] = 5 }
 
 -- An almost correct choice scores half of a correct one. These are the pairs that count as almost correct.
 Tackle.BAIT_NEIGHBOURS = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 7 }, { 7, 8 }, { 8, 5 }, { 5, 6 }, { 6, 1 } }
@@ -48,41 +50,36 @@ Tackle.HINTS = {
     close = { part = "distance", values = { 1, 2 } },
     middle = { part = "distance", values = { 3, 4 } },
     far = { part = "distance", values = { 5, 6 } },
+    wriggling = { part = "bait", values = { 1, 2 } },
+    leaping = { part = "bait", values = { 3, 4 } },
+    shellfish = { part = "bait", values = { 5, 6 } },
+    fluttering = { part = "bait", values = { 7, 8 } },
 }
 for bait, word in ipairs(Tackle.BAIT_WORDS) do Tackle.HINTS[word] = { part = "bait", values = { bait } } end
 
 -- The fisherman's bait hint names a kind of creature and a colour, which together pick one bait.
-Tackle.BAIT_KINDS = { wriggling = { 1, 2 }, leaping = { 3, 4 }, fluttering = { 7, 8 }, shellfish = { 5, 6 } }
-Tackle.BAIT_COLOURS = { red = { 1, 6 }, brown = { 2, 3 }, green = { 4, 7 }, grey = { 5, 8 } }
+Tackle.BAIT_BY_KIND = {
+    wriggling = { red = 1, brown = 2 }, leaping = { brown = 3, green = 4 },
+    shellfish = { grey = 5, red = 6 }, fluttering = { green = 7, grey = 8 },
+}
 
--- Shorthand forms of hints that players may use to share hints.
-Tackle.SHORT_WORDS = {
-    standard = "std", slim = "slim", large = "lg", double = "dbl", metal = "bw",
-    close = "12", middle = "34", far = "56",
-    worm = "worm", maggot = "mag", cricket = "crick", locust = "loc", crayfish = "cray", shrimp = "shrimp",
+-- The words players type for each hint besides its name. The first is the one the plugin suggests for sharing it.
+local TYPED_WORDS = {
+    standard = { "std", "normal", "stnd", "reg" }, slim = { "slim", "small" }, large = { "lg", "wide", "big", "lrg" },
+    double = { "dbl", "nibble", "dub", "2x" }, metal = { "bw", "wb", "bone", "wood", "wooden" },
+    close = { "12", "near", "short" }, middle = { "34", "mid", "med", "fair" }, far = { "56", "long" },
+    worm = { "worm" }, maggot = { "mag", "magg" }, cricket = { "crick", "cri", "crk" }, locust = { "loc" },
+    crayfish = { "cray" }, shrimp = { "shrimp", "shr" },
     -- A moth with unspecified colour is the grey one.
-    greenmoth = "gmoth", greymoth = "moth",
+    greenmoth = { "gmoth", "grmoth" }, greymoth = { "moth", "graymoth" },
+    wriggling = { "wrig" }, leaping = { "leap" }, shellfish = { "shell" }, fluttering = { "flutter" },
 }
-Tackle.KIND_WORDS = { wriggling = "wrig", leaping = "leap", fluttering = "flutter", shellfish = "shell" }
-for kind, word in pairs(Tackle.KIND_WORDS) do
-    Tackle.HINTS[word] = { part = "bait", values = Tackle.BAIT_KINDS[kind] }
-end
-
-Tackle.HINT_WORDS = {}
+Tackle.HINT_WORDS, Tackle.SHORT_WORDS = {}, {}
 for word in pairs(Tackle.HINTS) do Tackle.HINT_WORDS[word] = word end
-for word, short in pairs(Tackle.SHORT_WORDS) do Tackle.HINT_WORDS[short] = word end
-
--- Other words players may use to share hints.
-local ALIASES = {
-    standard = { "normal", "stnd", "reg" }, slim = { "small" }, large = { "wide", "big", "lrg" },
-    double = { "nibble", "dub", "2x" }, metal = { "wb", "bone", "wood", "wooden" },
-    close = { "near", "short" }, middle = { "mid", "med", "fair" }, far = { "long" },
-    maggot = { "magg" }, cricket = { "cri", "crk" }, shrimp = { "shr" }, greenmoth = { "grmoth" },
-}
-for word, aliases in pairs(ALIASES) do
-    for _, alias in ipairs(aliases) do Tackle.HINT_WORDS[alias] = word end
+for word, typed in pairs(TYPED_WORDS) do
+    Tackle.SHORT_WORDS[word] = typed[1]
+    for _, other in ipairs(typed) do Tackle.HINT_WORDS[other] = word end
 end
-for kind, word in pairs(Tackle.KIND_WORDS) do Tackle.HINT_WORDS[kind] = word end
 
 -- What the fisherman says for the hook and distance hints. Used to parse the hint from the dialogue box.
 Tackle.HINT_PHRASES = {

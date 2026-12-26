@@ -1,4 +1,4 @@
--- Reads the competition data from the game: the countdown to the next game, catches, the control panel's choices, the
+-- Reads the competition data from the game: the countdown, catches, the control panel's choices, the
 -- Ratings interface, the big fish variable, the depletion level, and hints from the fisherman and from chat.
 -- These are only listened to while the player is in the minigame lobby or in a game.
 
@@ -17,6 +17,9 @@ local DIALOGUE_FRAMES = "fishflingers_dialogue_frames"
 local RATINGS_TICK = "fishflingers_ratings_tick"
 local RATINGS_FRAMES = "fishflingers_ratings_frames"
 
+local GAME_TICKS = 1000
+local SECONDS_PER_TICK = 0.6
+
 -- The number of frames we read dialogue boxes for after a dialogue varp is seen, and Ratings after each tick.
 local FRAMES_TO_WATCH = 8
 
@@ -30,30 +33,37 @@ Competition.onKnowledgeChanged = nil -- a new hint, or a fish's habitat, tackle 
 Competition.bigFishHooked = false
 Competition.depletionLevels = {} -- as last seen at each habitat
 
-local inGame = false
 -- From 4:30 on the countdown until a few ticks into the game, listen to chat for other players' hints.
 local chatWanted = false
 local heavyCatchCount = nil -- FISHCOMP_HEAVY_FISH_CAUGHT as last read
 local lineTackle = nil -- the tackle on the line as last seen, as "bait,hook,distance"
 
--- The seconds left on the countdown to the next game.
+-- The seconds left on the status overlay's countdown: to the next game, or in a game to its end.
 function Competition.countdownSeconds()
     local minutes = ui.Interfaces:GetComponent(GameIds.countdownMinutes)
     local seconds = ui.Interfaces:GetComponent(GameIds.countdownSeconds)
-    if minutes == nil or seconds == nil or not minutes.visibleGlobal then return nil end
+    if minutes == nil or not minutes.visibleGlobal then return nil end
     local left = tonumber(minutes.content) * 60 + tonumber(seconds.content)
     return left > 0 and left or nil
 end
 
+-- The ticks since the game started, by its countdown, as the plugin may have loaded during the game.
+function Competition.gameTick()
+    return GAME_TICKS - (Competition.countdownSeconds() or 0) / SECONDS_PER_TICK
+end
+
 local function readCatch()
+    local bigFish = GameIds.resultBigFish.value
     local catch = {
+        ownBigFish = bigFish == 1,
+        assist = bigFish == 2,
         species = GameIds.resultFish.value,
         habitat = GameIds.resultHabitat.value,
         tackle = Solver.tackle(GameIds.resultBait.value, GameIds.resultHook.value, GameIds.resultDistance.value),
         rating = math.floor(GameIds.resultRating.value * Solver.PERFECT / 100 + 0.5), -- in sixths
         -- A big fish weighs far more than its species' other catches (up to 250 kg, the others at most
         -- 199), so its weight isn't kept.
-        weight = GameIds.resultBigFish.value == 0 and GameIds.resultWeight.value or nil,
+        weight = bigFish == 0 and GameIds.resultWeight.value or nil,
     }
     local depletionText = ui.Interfaces:GetComponent(GameIds.depletionLevelText)
     if depletionText ~= nil then Competition.depletionLevels[catch.habitat] = tonumber(depletionText.content) end
@@ -78,7 +88,6 @@ local readFishermanLine = ErrorReport.guard("reading the fisherman", function()
         local species, word, habitat
         if line ~= nil then species, word, habitat = Hints.fromFishermanLine(line.content) end
         if species ~= nil then
-            dialogueFramesLeft = 0
             Event.Draw.Unsubscribe(DIALOGUE_FRAMES)
             local learned = Solver.addHint(species, word, false)
             if habitat ~= nil then
@@ -101,13 +110,14 @@ local function handle(variable, handler)
     handlers[variable.typeName .. variable.id] = handler
 end
 
-local function onChoiceChanged() Competition.onChoicesChanged() end
+-- Each click on the panel sends all of these, most of them unchanged.
+local function onChoiceSent(event)
+    if event.newValue ~= event.oldValue then Competition.onChoicesChanged() end
+end
 
-handle(GameIds.resultRating, function(event)
-    if inGame and event.newValue ~= -1 then readCatch() end
-end)
+handle(GameIds.resultRating, readCatch)
 for _, variable in ipairs({ GameIds.chosenBait, GameIds.chosenHook, table.unpack(GameIds.chosenWeights) }) do
-    handle(variable, onChoiceChanged)
+    handle(variable, onChoiceSent)
 end
 -- The tackle on the line is in a varp that also changes with the panel's choices, so its parts are compared.
 handle(GameIds.castBait.baseVar, function()
@@ -115,8 +125,8 @@ handle(GameIds.castBait.baseVar, function()
     if line ~= lineTackle then
         lineTackle = line
         Competition.onLineChanged()
+        Competition.onChoicesChanged()
     end
-    onChoiceChanged()
 end)
 local BIG_FISH_ON_LINE = 10
 handle(GameIds.bigFishChance.baseVar, function()
@@ -165,16 +175,15 @@ local function textOf(componentID)
     return string.lower(ui.Interfaces:GetComponent(componentID).content)
 end
 
--- Parse a Ratings row into the format Solver uses.
+-- Parse a Ratings row into the format Solver uses. The game fills in a found tackle's bait, hook and distance together.
 local function readRatingsRow(row)
     local species = Tackle.SPECIES_BY_NAME[string.match(textOf(row.name), "(%a+)$")]
     local habitat = Tackle.HABITAT_BY_NAME[textOf(row.habitat)]
     if species == nil or habitat == nil then return nil end
     local bait, hook = Tackle.RATINGS_BAIT_BY_NAME[textOf(row.bait)], Tackle.HOOK_BY_NAME[textOf(row.hook)]
     local distance = tonumber(textOf(row.distance))
-    local found = bait ~= nil and hook ~= nil and distance ~= nil
     return {
-        species = species, habitat = habitat, tackle = found and Solver.tackle(bait, hook, distance) or nil,
+        species = species, habitat = habitat, tackle = bait and Solver.tackle(bait, hook, distance),
         weightClass = Tackle.WEIGHT_CLASS_BY_NAME[textOf(row.weight)],
     }
 end
@@ -221,7 +230,6 @@ end
 
 -- Forgets everything known about a game when it ends or when leaving the island.
 function Competition.reset()
-    Competition.bigFishHooked = false
     Competition.depletionLevels = {}
     lineTackle = nil
     Solver.reset()
@@ -229,14 +237,8 @@ end
 
 -- Also called when the plugin loads during a game.
 function Competition.startGame()
-    inGame = true
     heavyCatchCount = GameIds.heavyFishCaught.value -- may be non-zero if the plugin loads during a game
     Competition.bigFishHooked = GameIds.bigFishChance.value == BIG_FISH_ON_LINE -- likewise
-end
-
-function Competition.endGame()
-    inGame = false
-    Competition.reset()
 end
 
 return Competition
