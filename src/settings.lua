@@ -10,19 +10,18 @@ local OPTIONS = {
         tooltip = "Displays a shrinking green box on the Cast button the tick a player can click it to animation "
             .. "cancel." },
     { key = "bigFishGuard", default = true, text = "Big fish guard",
-        tooltip = "Cover the Cast button while a big fish is hooked, so it isn't lost by accidentally casting again." },
-    { key = "bigFishTiles", default = true, text = "Big fish tiles",
-        tooltip = "Fill the tiles of other players' big fish near you in green until you have 6 assists. Hidden "
-            .. "while you have a big fish of your own hooked." },
+        tooltip = "Blocks the Cast button while a big fish is hooked, so it isn't lost by accidentally casting again." },
+    { key = "bigFishTiles", default = true, text = "Big fish tile markers",
+        tooltip = "Marks the tiles of other players' big fish near you in green until you have 6 assists." },
     { key = "hideTable", default = false, text = "Hide the table",
         tooltip = "Hides the table of each fish's habitat, weight and tackle; the highlights still guide you." },
     { key = "intelligentRouting", default = true, text = "Intelligent routing",
-        tooltip = "Fish a habitat until it depletes a level before finding the others' tackles, while there is "
-            .. "time. Later, go to the nearest of the least depleted habitats. When off, find all the tackles, then "
-            .. "stop: the highlights show the best tackle for the habitat you are at." },
+        tooltip = "Tells you when to move to a different habitat using a simple algorithm to try and maximize total "
+            .. "fish caught and total weight caught. When off, navigation will only direct you to identify each "
+            .. "unknown tackle." },
     { key = "navigation", default = true, text = "Navigation",
-        tooltip = "Draw the way to the habitat to fish next. When off, the habitat is only named, and the tackle is "
-            .. "for the habitat you are at." },
+        tooltip = "Draw the way to the habitat to fish next on the ground. When off, the habitat is only named, and "
+            .. "the tackle is for the habitat you are at." },
 }
 
 local PANEL_X_KEY, PANEL_Y_KEY = "panelX", "panelY"

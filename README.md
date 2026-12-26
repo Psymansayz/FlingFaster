@@ -81,9 +81,9 @@ fish could still want, and shows you what to try next, so you spend the game cat
 - Big fish guard: while a big fish is hooked, Cast is covered and clicks on it are blocked, so a stray click can't cast
   again and lose the fish. With or without the guard, the plugin asks for no other tackle or habitat until the fish is
   caught or gone.
-- Big fish tiles: the tile of each big fish another player has hooked within 32 tiles of you is filled in see-through
-  green, so you can find it and help. The tiles stop showing at 6 assists, the most that count in a game, and hide
-  while you have a big fish of your own hooked.
+- Big fish tile markers: the tile of each big fish another player has hooked within 32 tiles of you is filled in
+  see-through green, so you can find it and help. The tiles stop showing at 6 assists, the most that count in a game,
+  and hide while you have a big fish of your own hooked.
 - After a big fish or an assist, Cast is outlined again if the habitat you are in is still the one to fish. After a
   big fish of your own it waits until the fish is reeled in, as casting sooner is interrupted.
 
@@ -101,7 +101,7 @@ fish could still want, and shows you what to try next, so you spend the game cat
 |---|---|---|
 | Quick-cast indicator | On | The shrinking box on Cast after a perfect catch with the tackle still highlighted. |
 | Big fish guard | On | Covers Cast while a big fish is hooked. |
-| Big fish tiles | On | Fills the tiles of other players' big fish near you in green until you have 6 assists. |
+| Big fish tile markers | On | Fills the tiles of other players' big fish near you in green until you have 6 assists. |
 | Hide the table | Off | Hides the table; the highlights still guide you. |
 | Intelligent routing | On | Stays at each habitat until it depletes a level while there is time, then goes to the nearest of the least depleted; when off, finds all the tackles, then stops. |
 | Navigation | On | Draws the way to the habitat to fish next; when off, it is only named. |

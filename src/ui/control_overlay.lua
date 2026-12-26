@@ -10,8 +10,7 @@ local ControlOverlay = {}
 
 local OUTLINE_RGBA = 0xFFD200FF
 local OUTLINE_THICKNESS = -2
-local OUTLINE_COUNT = 5 -- the most buttons to click at once: the bait, the hook and three weights
--- The Ratings button highlight and message flash and pulse as they're easy to miss during gameplay.
+local OUTLINE_COUNT = 5 -- the most buttons to click at once
 local FLASH_SECONDS = 0.3
 local FLASH_RGBA = 0xFFFFFFFF
 local FLASH_THICKNESS = -3
@@ -117,8 +116,7 @@ function ControlOverlay.open()
     }
 end
 
--- Where the game has the component, as x, y, width, height and the component itself, or nil while it doesn't show. The
--- minigames button reads as not visible while the plugin hides it, so its parent's visibility is read then.
+-- Where the game has the component, as x, y, width, height and the component itself, or nil while it doesn't show.
 local function gameBox(componentID)
     local component = ui.Interfaces:GetComponent(componentID)
     if component == nil then return nil end
@@ -129,9 +127,7 @@ local function gameBox(componentID)
     return corner.x, corner.y, component.width, component.height, component
 end
 
--- The same, and watches it so the boxes are placed again after a change. An interface moves and scrolls as a whole, so
--- of the components that show, one of each interface (the top bits of an id) is watched. Each that doesn't show is
--- watched for when it does.
+-- The same, and watches it so the boxes are placed again after a change.
 local function watchedBox(componentID)
     local x, y, width, height, component = gameBox(componentID)
     local key = x ~= nil and componentID >> 16 or componentID
@@ -142,8 +138,7 @@ local function watchedBox(componentID)
 end
 
 -- The part of the component that shows, as x, y, width and height in the overlay's layer, or nil while none of it does.
--- A panel too small for its buttons scrolls them, and the game's xyGlobal ignores that scroll, so the scroll of each
--- layer that scrolls is taken off and the component is cut to what the layer shows.
+-- Used to account for uis that have elements scrolled off-screen.
 local function visibleBox(componentID)
     local left, top, width, height, component = watchedBox(componentID)
     if left == nil then return nil end
@@ -165,8 +160,7 @@ local function visibleBox(componentID)
     return left - origin.x, top - origin.y, right - left, bottom - top
 end
 
--- Places the box over the component's visible part, grown by grow on each side. It is hidden while none of it shows, or
--- when there is no component to place it over.
+-- Places the box over the component's visible part. It is hidden while none of it shows.
 local function placeOver(box, componentID, grow)
     local x, y, width, height
     if componentID then x, y, width, height = visibleBox(componentID) end
@@ -244,8 +238,7 @@ local function placeShareMessage()
     place(message, x - origin.x, y + (height - textHeight) // 2 - origin.y, width, textHeight)
 end
 
--- On a logout the game may unload the interface the boxes are in before the plugin hears of it. They are gone with it
--- then and mustn't be touched.
+-- On a logout the game may unload the interface the boxes are in before the plugin hears of it.
 local function boxesGone()
     return ui.Interfaces:GetComponent(GameIds.uiLayer) == nil
 end
@@ -256,8 +249,7 @@ local function onCastClicked()
     return true
 end
 
--- Hears clicks on Cast while it is to be outlined. The control panel may load later than that, or be built again, so
--- this is done each time the boxes are placed.
+-- Hears clicks on Cast while it is to be outlined.
 local function listenForCast()
     if not overlay.castNeeded then return end
     local cast = ui.Interfaces:GetComponent(GameIds.castButton)
@@ -271,8 +263,7 @@ function ControlOverlay.reposition()
     if overlay == nil or boxesGone() then return end
     listenForCast()
     overlay.watched = {}
-    -- A panel that gets too small starts to scroll its buttons, so its own size is watched rather than a button's.
-    -- While it doesn't show, neither does any button in it.
+    -- A panel that gets too small starts to scroll its buttons.
     local panelShows = (#overlay.buttons > 0 or overlay.wanted.guard) and watchedBox(GameIds.controlPanel) ~= nil
     for index, box in ipairs(overlay.outlines) do placeOver(box, panelShows and overlay.buttons[index], 0) end
     placeOver(overlay.guard, panelShows and overlay.wanted.guard and GameIds.castButton, 0)
@@ -288,8 +279,7 @@ end
 
 -- Whether anything the boxes were last placed by has moved, scrolled, changed size, appeared or gone.
 local function hasMoved()
-    -- The game shows its no-minigame line again when the minigame window is moved, so while the hint shows over it
-    -- it is hidden again.
+    -- The game shows its no-minigame line again when the minigame window is moved, so we hide it again.
     if not overlay.shareMessage.hidden then
         local line = noMinigameLine()
         if line ~= nil and not line.hidden then return true end
